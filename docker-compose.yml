@@ -1,0 +1,19 @@
+services:
+  db:
+    image: postgres:17
+    env_file: .env
+    volumes: [pgdata:/var/lib/postgresql/data]
+  web:
+    build: .
+    env_file: .env
+    depends_on: [db]
+    ports: ["8000:8000"]
+    volumes: [media:/app/media]
+  bot:
+    build: .
+    env_file: .env
+    depends_on: [db]
+    command: python -m bot.main
+volumes:
+  pgdata:
+  media:
