@@ -9,7 +9,7 @@ import os
 
 from django.core.management.base import BaseCommand
 
-from apps.accounts.models import Role, User
+from apps.accounts.models import Branch, Role, User
 
 
 class Command(BaseCommand):
@@ -24,11 +24,13 @@ class Command(BaseCommand):
         if user:
             user.set_password(password)
             user.is_superuser = user.is_staff = user.is_active = True
-            user.role = Role.DIRECTOR
+            user.role = Role.default("director")
+            user.branch = user.branch or Branch.objects.filter(is_central=True).first()
             user.save()
             self.stdout.write(f"Admin '{username}' paroli o'zgaruvchidagi qiymatga yangilandi.")
             return
         user = User.objects.create_superuser(username=username, password=password, email="")
-        user.role = Role.DIRECTOR
-        user.save(update_fields=["role"])
+        user.role = Role.default("director")
+        user.branch = Branch.objects.filter(is_central=True).first()
+        user.save(update_fields=["role", "branch"])
         self.stdout.write(f"Admin '{username}' yaratildi (bosh direktor).")
