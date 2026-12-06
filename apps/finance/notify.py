@@ -1,0 +1,117 @@
+"""Telegram xabarnomalari. Pul amali bazaga yozilgandan keyin (on_commit) yuboriladi.
+
+Token bo'lmasa (lokal yoki test) xabarlar faqat OUTBOX ro'yxatiga yoziladi.
+"""
+
+import json
+import logging
+import urllib.request
+
+from django.conf import settings
+from django.db import transaction
+
+from apps.accounts.models import Role, User
+
+log = logging.getLogger(__name__)
+OUTBOX: list[dict] = []
+
+
+def _money(v) -> str:
+    return f"{int(v):,}".replace(",", " ") + " so'm"
+
+
+def send(chat_id: int, text: str, buttons=None):
+    payload = {"chat_id": chat_id, "text": text}
+    if buttons:
+        payload["reply_markup"] = {"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in buttons]]}
+    token = settings.TELEGRAM_BOT_TOKEN
+    if not token:
+        OUTBOX.append(payload)
+        return
+    req = urllib.request.Request(
+        f"https://api.telegram.org/bot{token}/sendMessage",
+        data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"},
+    )
+    try:
+        urllib.request.urlopen(req, timeout=10).read()
+    except Exception:  # xabar ketmasa ham pul amali bekor bo'lmaydi
+        log.exception("Telegram xabari yuborilmadi: chat %s", chat_id)
+
+
+def _recipients(roles, branch=None):
+    qs = User.objects.filter(is_active=True, role__in=roles, telegram_id__isnull=False)
+    if branch is not None:
+        qs = qs.filter(branch=branch)
+    return list(qs.values_list("telegram_id", flat=True))
+
+
+def _later(fn):
+    """Tranzaksiya muvaffaqiyatli tugagandan keyin yuborish."""
+    def wrapper(*args, **kwargs):
+        transaction.on_commit(lambda: fn(*args, **kwargs))
+    return wrapper
+
+
+@_later
+def handover_sent(transfer):
+    text = (f"Filialdan pul yuborildi: {transfer.from_account.branch}\n"
+            f"Summa: {_money(transfer.amount)}\nOlib boruvchi: {transfer.courier or '—'}\n"
+            "Pulni sanab, qabul qiling.")
+    for chat in _recipients([Role.CENTRAL_CASHIER]):
+        send(chat, text, [("Qabul qildim", f"trf:{transfer.pk}:ok")])
+
+
+@_later
+def expense_funded(transfer):
+    text = (f"Markazdan xarajat puli yuborildi: {_money(transfer.amount)}\n"
+            f"Maqsad: {transfer.expense_request.purpose}\nPulni olganingizda tasdiqlang.")
+    for chat in _recipients([Role.BRANCH_CASHIER, Role.BRANCH_MANAGER], branch=transfer.to_account.branch):
+        send(chat, text, [("Qabul qildim", f"trf:{transfer.pk}:ok")])
+
+
+@_later
+def transfer_closed(transfer):
+    status = "qabul qilindi" if transfer.status == "accepted" else "RAD ETILDI"
+    text = f"{transfer.get_kind_display()} {status}: {_money(transfer.received_amount or transfer.amount)}"
+    if transfer.received_amount is not None and transfer.received_amount != transfer.amount:
+        text += f"\nDIQQAT: yuborilgan {_money(transfer.amount)}, kamomad {_money(transfer.amount - transfer.received_amount)}"
+    chats = set(_recipients([Role.DIRECTOR]))
+    if transfer.sent_by.telegram_id:
+        chats.add(transfer.sent_by.telegram_id)
+    for chat in chats:
+        send(chat, text)
+
+
+@_later
+def expense_requested(req):
+    text = f"Xarajat so'rovi: {req.branch}\nSumma: {_money(req.amount)}\nMaqsad: {req.purpose}\nSo'radi: {req.requested_by}"
+    for chat in _recipients([Role.DIRECTOR]):
+        send(chat, text, [("Tasdiqlash", f"exp:{req.pk}:ok"), ("Rad etish", f"exp:{req.pk}:no")])
+
+
+@_later
+def expense_decided(req):
+    ok = req.status == "approved"
+    text = f"Xarajat so'rovi {'TASDIQLANDI' if ok else 'rad etildi'}: {req.branch}, {_money(req.amount)}\n{req.purpose}"
+    chats = set(_recipients([Role.CENTRAL_CASHIER])) if ok else set()
+    if req.requested_by.telegram_id:
+        chats.add(req.requested_by.telegram_id)
+    for chat in chats:
+        send(chat, text)
+
+
+@_later
+def bank_payment_pending(payment):
+    text = (f"Bank to'lovi tasdiq kutmoqda: {payment.enrollment.student}, {payment.enrollment.group.number}-guruh\n"
+            f"{payment.get_method_display()}: {_money(payment.amount)} ({payment.branch})\nBank ko'chirmasi bilan solishtiring.")
+    for chat in _recipients([Role.CENTRAL_CASHIER]):
+        send(chat, text, [("Tasdiqlash", f"pay:{payment.pk}:ok"), ("Rad etish", f"pay:{payment.pk}:no")])
+
+
+@_later
+def refund_requested(refund):
+    e = refund.enrollment
+    text = (f"Pul qaytarish so'rovi: {e.student}, {e.group.number}-guruh\n"
+            f"Summa: {_money(refund.requested_amount)} (to'lagan: {_money(e.paid)})\nSabab: {refund.reason}")
+    for chat in _recipients([Role.DIRECTOR]):
+        send(chat, text, [("Tasdiqlash", f"ref:{refund.pk}:ok"), ("Rad etish", f"ref:{refund.pk}:no")])

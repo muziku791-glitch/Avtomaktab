@@ -20,7 +20,7 @@ from django.conf import settings  # noqa: E402
 
 from apps.accounts.models import Role, User  # noqa: E402
 from apps.finance import services  # noqa: E402
-from apps.finance.models import CashTransfer, ExpenseRequest  # noqa: E402
+from apps.finance.models import CashTransfer, ExpenseRequest, Payment, Refund  # noqa: E402
 from apps.finance.reports import dashboard  # noqa: E402
 
 dp = Dispatcher()
@@ -103,6 +103,32 @@ async def transfer_accept(cb: CallbackQuery):
         trf = await sync_to_async(CashTransfer.objects.get)(pk=int(trf_id))
         await sync_to_async(services.accept_transfer)(transfer=trf, user=user)
         await cb.message.edit_text(cb.message.text + "\n\nQabul qilindi")
+    except Exception as exc:
+        await cb.answer(str(exc), show_alert=True)
+
+
+@dp.callback_query(F.data.startswith("pay:"))
+async def payment_decision(cb: CallbackQuery):
+    """Markaziy kassir: bank to'lovini tasdiqlash. pay:<id>:ok | pay:<id>:no"""
+    user = await _user_by_tg(cb.from_user.id)
+    _, pid, action = cb.data.split(":")
+    try:
+        p = await sync_to_async(Payment.objects.get)(pk=int(pid))
+        await sync_to_async(services.confirm_bank_payment)(payment=p, user=user, approve=action == "ok")
+        await cb.message.edit_text(cb.message.text + ("\n\nTasdiqlandi" if action == "ok" else "\n\nRad etildi"))
+    except Exception as exc:
+        await cb.answer(str(exc), show_alert=True)
+
+
+@dp.callback_query(F.data.startswith("ref:"))
+async def refund_decision(cb: CallbackQuery):
+    """Direktor: pul qaytarishni tasdiqlash (so'ralgan summa bilan). ref:<id>:ok | ref:<id>:no"""
+    user = await _user_by_tg(cb.from_user.id)
+    _, rid, action = cb.data.split(":")
+    try:
+        r = await sync_to_async(Refund.objects.get)(pk=int(rid))
+        await sync_to_async(services.decide_refund)(refund=r, user=user, approve=action == "ok")
+        await cb.message.edit_text(cb.message.text + ("\n\nTasdiqlandi" if action == "ok" else "\n\nRad etildi"))
     except Exception as exc:
         await cb.answer(str(exc), show_alert=True)
 

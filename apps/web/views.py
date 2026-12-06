@@ -290,3 +290,48 @@ def refund_action(request, pk):
         account = services.get_account(services.central_branch(), request.POST.get("kind", CashAccount.Kind.CENTRAL_CASH))
         _run(request, services.pay_refund, "Pul o'quvchiga qaytarildi.", refund=r, account=account, user=request.user)
     return _back(request, "dashboard")
+
+
+# --- Excel import -------------------------------------------------------------
+
+def _can_import(user):
+    return user.is_superuser or user.role in (Role.DIRECTOR, Role.ACCOUNTANT)
+
+
+@login_required
+def imports(request):
+    from apps.imports.importer import run_import
+    from apps.imports.models import ImportJob
+
+    if not _can_import(request.user):
+        raise PermissionDenied
+    if request.method == "POST":
+        kind, upload = request.POST.get("kind"), request.FILES.get("file")
+        if kind not in ImportJob.Kind.values or not upload:
+            messages.error(request, "Turini tanlang va .xlsx faylni biriktiring.")
+        elif not upload.name.lower().endswith(".xlsx"):
+            messages.error(request, "Faqat .xlsx fayl qabul qilinadi.")
+        else:
+            job = run_import(ImportJob.objects.create(kind=kind, file=upload, created_by=request.user))
+            if job.status == ImportJob.Status.DONE:
+                messages.success(request, f"{job.rows_imported} ta qator yuklandi.")
+            else:
+                messages.error(request, "Hech narsa yozilmadi: faylda xatolar bor. Pastdagi ro'yxatni tuzatib qayta yuklang.")
+            return redirect("imports")
+    jobs = ImportJob.objects.select_related("created_by")[:20]
+    return render(request, "web/imports.html", {"kinds": ImportJob.Kind.choices, "jobs": jobs})
+
+
+@login_required
+def import_template(request, kind):
+    from django.http import Http404, HttpResponse
+
+    from apps.imports.templates_xlsx import TEMPLATES, build_template
+
+    if not _can_import(request.user):
+        raise PermissionDenied
+    if kind not in TEMPLATES:
+        raise Http404
+    resp = HttpResponse(build_template(kind), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    resp["Content-Disposition"] = f'attachment; filename="shablon-{kind}.xlsx"'
+    return resp

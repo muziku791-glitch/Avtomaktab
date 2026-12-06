@@ -17,6 +17,7 @@ from django.utils import timezone
 from apps.accounts.models import Branch, Role
 from apps.students.models import Enrollment, GroupTransfer
 
+from . import notify
 from .models import (
     CashAccount,
     CashTransfer,
@@ -106,6 +107,8 @@ def receive_payment(*, enrollment: Enrollment, amount, method: str, user, receip
         payment.confirmed_by = user
         payment.save(update_fields=["confirmed_at", "confirmed_by"])
         _post(account, amount, payment, user, "O'quvchi to'lovi (naqd)")
+    else:
+        notify.bank_payment_pending(payment)
     return payment
 
 
@@ -145,6 +148,7 @@ def send_to_central(*, branch: Branch, amount, user, courier="", comment="") -> 
         amount=amount, courier=courier, comment=comment, sent_by=user,
     )
     _post(source, -amount, transfer, user, "Markazga topshirildi (yo'lda)")
+    notify.handover_sent(transfer)
     return transfer
 
 
@@ -176,6 +180,7 @@ def accept_transfer(*, transfer: CashTransfer, user, received_amount=None, comme
         # Kamomad manba kassada "qaytarilgan" emas: u alohida kamomad sifatida jurnalda qoladi.
         transfer.comment = (transfer.comment + f" | Kamomad: {shortage}").strip(" |")
         transfer.save(update_fields=["comment"])
+    notify.transfer_closed(transfer)
     return transfer
 
 
@@ -195,6 +200,7 @@ def reject_transfer(*, transfer: CashTransfer, user, comment="") -> CashTransfer
     transfer.accepted_at = timezone.now()
     transfer.save()
     _post(transfer.from_account, transfer.amount, transfer, user, "O'tkazma rad etildi, pul qaytdi")
+    notify.transfer_closed(transfer)
     return transfer
 
 
@@ -204,9 +210,11 @@ def reject_transfer(*, transfer: CashTransfer, user, comment="") -> CashTransfer
 def request_expense(*, branch: Branch, amount, purpose: str, user, category=None) -> ExpenseRequest:
     _require_role(user, Role.BRANCH_MANAGER, Role.BRANCH_CASHIER)
     _require_branch(user, branch)
-    return ExpenseRequest.objects.create(
+    req = ExpenseRequest.objects.create(
         branch=branch, amount=_positive(amount), purpose=purpose, category=category, requested_by=user,
     )
+    notify.expense_requested(req)
+    return req
 
 
 @transaction.atomic
@@ -221,6 +229,7 @@ def decide_expense(*, request: ExpenseRequest, user, approve: bool, comment="") 
     request.decided_at = timezone.now()
     request.decision_comment = comment
     request.save()
+    notify.expense_decided(request)
     return request
 
 
@@ -243,6 +252,7 @@ def fund_expense(*, request: ExpenseRequest, user, comment="") -> CashTransfer:
     _post(source, -request.amount, transfer, user, "Xarajat puli berildi (yo'lda)")
     request.status = ExpenseRequest.Status.FUNDED
     request.save(update_fields=["status"])
+    notify.expense_funded(transfer)
     return transfer
 
 
@@ -296,7 +306,9 @@ def request_refund(*, enrollment: Enrollment, amount, reason: str, user) -> Refu
     amount = _positive(amount)
     if amount > enrollment.paid:
         raise ValidationError("Qaytariladigan summa to'langan summadan katta.")
-    return Refund.objects.create(enrollment=enrollment, requested_amount=amount, reason=reason, requested_by=user)
+    refund = Refund.objects.create(enrollment=enrollment, requested_amount=amount, reason=reason, requested_by=user)
+    notify.refund_requested(refund)
+    return refund
 
 
 @transaction.atomic

@@ -16,4 +16,6 @@ urlpatterns = [
     path("xarajatlar/", views.expenses, name="expenses"),
     path("xarajat-sorovi/<int:pk>/", views.expense_action, name="expense-action"),
     path("qaytarish/<int:pk>/", views.refund_action, name="refund-action"),
+    path("sozlamalar/import/", views.imports, name="imports"),
+    path("sozlamalar/import/shablon/<str:kind>/", views.import_template, name="import-template"),
 ]

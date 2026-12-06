@@ -1,0 +1,33 @@
+{% extends "web/base.html" %}
+{% block title %}Excel import{% endblock %}
+{% block content %}
+<div class="head"><h1>Excel'dan ma'lumot yuklash</h1></div>
+<div class="row">
+  <section class="card wide">
+    <div class="title"><h2>Yuklangan fayllar</h2></div>
+    {% for j in jobs %}
+    <div class="item" style="align-items:flex-start">
+      <div class="grow"><b>{{ j.get_kind_display }}</b> <span class="muted">· {{ j.created_at|date:"d.m.Y H:i" }}, {{ j.created_by }}</span>
+        {% if j.errors %}<ul class="danger" style="margin:6px 0 0;padding-left:18px">{% for e in j.errors|slice:":30" %}<li>{{ e }}</li>{% endfor %}{% if j.errors|length > 30 %}<li>... yana {{ j.errors|length|add:"-30" }} ta</li>{% endif %}</ul>{% endif %}</div>
+      <span class="badge {% if j.status == 'done' %}ok{% else %}no{% endif %}">{{ j.get_status_display }}{% if j.status == 'done' %}: {{ j.rows_imported }} qator{% endif %}</span>
+    </div>
+    {% empty %}<div class="empty">Hali fayl yuklanmagan.</div>{% endfor %}
+  </section>
+  <section class="narrow">
+    <div class="card">
+      <div class="title"><h2>1. Shablonni yuklab oling</h2></div>
+      {% for v, l in kinds %}<div class="item"><span class="grow">{{ l }}</span><a class="btn sm" href="{% url 'import-template' v %}">Shablon</a></div>{% endfor %}
+      <div class="body muted">Tartib: avval guruhlar, keyin o'quvchilar. Kassa qoldig'i faqat hali harakat bo'lmagan kassaga yoziladi.</div>
+    </div>
+    <form method="post" enctype="multipart/form-data" class="card">{% csrf_token %}
+      <div class="title"><h2>2. To'ldirilgan faylni yuklang</h2></div>
+      <div class="body"><div class="form" style="grid-template-columns:1fr">
+        <label>Turi<select name="kind">{% for v, l in kinds %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></label>
+        <label>Fayl (.xlsx)<input type="file" name="file" accept=".xlsx" required style="padding-top:6px"></label>
+      </div>
+      <p class="muted">Bitta qatorda xato bo'lsa ham hech narsa yozilmaydi: xatolarni tuzatib qayta yuklaysiz.</p>
+      <button class="btn primary">Yuklash</button></div>
+    </form>
+  </section>
+</div>
+{% endblock %}

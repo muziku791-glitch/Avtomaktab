@@ -26,7 +26,8 @@
     {% for b in side_balances %}<div class="bal"><span>{{ b.name }}</span><span class="mono">{{ b.balance|pul }}</span></div>{% endfor %}
     {% endif %}
     <div class="bottom">
-      {% if user.is_staff %}<a href="{% url 'admin:index' %}" style="padding:0">Sozlamalar</a><br><br>{% endif %}
+      {% if user.is_superuser or user.role == 'director' or user.role == 'accountant' %}<a href="{% url 'imports' %}" style="padding:0">Excel import</a><br>{% endif %}
+      {% if user.is_staff %}<a href="{% url 'admin:index' %}" style="padding:0">Sozlamalar</a><br>{% endif %}<br>
       {{ user }} · {{ user.get_role_display }}
       <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit">Chiqish</button></form>
     </div>

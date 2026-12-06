@@ -53,8 +53,36 @@ Server: `docker compose up -d` (Postgres + web + bot). Shaxsiy ma'lumotlar O'zbe
 | `/shartnoma/<id>/` | To'lov qabul qilish, boshqa guruhga o'tkazish, pul qaytarish so'rovi |
 | `/kassalar/` | Kassalar, markazga topshirish, "Qabul qildim", bank to'lovlarini tasdiqlash |
 | `/xarajatlar/` | Xarajat so'rovi, direktor tasdig'i, pul berish, sarfni yozish |
+| `/sozlamalar/import/` | Excel shablonlari va boshlang'ich ma'lumotni yuklash (direktor, buxgalter) |
+
+## Excel import
+
+Tartib: guruhlar → o'quvchilar (shu kungacha to'langan summa bilan) → kassa qoldiqlari → xizmatchilarga qarz.
+Faylda bitta xato bo'lsa ham hech narsa yozilmaydi; xatolar qator raqami bilan ko'rsatiladi.
+Eski to'lovlar pul jurnaliga emas, shartnomaga "oldingi to'lov" sifatida yoziladi (qarzni to'g'ri ko'rsatish uchun).
+
+## Telegram
+
+Botni ishga tushirish: `python -m bot.main`. Xodim botga telefon raqamini yuboradi va tizimdagi rolga ulanadi.
+
+| Hodisa | Kimga | Tugma |
+| --- | --- | --- |
+| Filial pulni markazga yubordi | Markaziy kassir | Qabul qildim |
+| Karta/terminal/o'tkazma to'lovi | Markaziy kassir | Tasdiqlash / Rad etish |
+| Xarajat so'rovi | Direktor | Tasdiqlash / Rad etish |
+| Xarajat tasdiqlandi | Markaziy kassir, so'ragan xodim | — |
+| Markaz xarajat pulini yubordi | Filial kassiri | Qabul qildim |
+| O'tkazma qabul qilindi / kamomad bilan | Direktor, yuborgan xodim | — |
+| Pul qaytarish so'rovi | Direktor | Tasdiqlash / Rad etish |
+
+Cron (Toshkent vaqti):
+
+```
+5 0 * * *  python manage.py fill_timesheet   # tabel
+0 20 * * * python manage.py daily_report     # direktorga kunlik hisobot + topshirilmagan pul ogohlantirishi
+```
 
 ## Keyingi qadamlar
 
-1. Excel importni ishlovchi qism (shablonlar tayyor: `apps/imports/templates_xlsx.py`).
-2. Botdan xabarnomalar yuborish (yangi o'tkazma, xarajat so'rovi, kunlik hisobot).
+1. Tashqi xizmatchilar va ustozlar tabeli uchun alohida web oynalar.
+2. Serverga joylash (O'zbekistondagi VPS) va haqiqiy bot tokenini ulash.
