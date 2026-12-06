@@ -41,7 +41,7 @@ python manage.py test           # pul qoidalari testlari
 
 Tabel har kuni yozilishi uchun cron: `python manage.py fill_timesheet`.
 
-Server: `docker compose up -d` (Postgres + web + bot). Shaxsiy ma'lumotlar O'zbekistondagi serverda saqlanishi kerak.
+Serverga joylash: [deploy/QOLLANMA.md](deploy/QOLLANMA.md) (bitta skript: `deploy/install.sh`; Postgres, web, bot, Caddy HTTPS, kunlik vazifalar va zaxira nusxa).
 
 ## Web oynalar (B dizayn)
 
@@ -85,4 +85,4 @@ Cron (Toshkent vaqti):
 ## Keyingi qadamlar
 
 1. Tashqi xizmatchilar va ustozlar tabeli uchun alohida web oynalar.
-2. Serverga joylash (O'zbekistondagi VPS) va haqiqiy bot tokenini ulash.
+2. Mobil telefonda qulayroq kassir oynasi.

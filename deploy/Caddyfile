@@ -1,0 +1,13 @@
+# SITE_DOMAIN .env dan olinadi. Caddy HTTPS sertifikatini o'zi oladi va yangilab turadi.
+# Domen bo'lmasa SITE_DOMAIN=:80 qo'ying (HTTPS siz, faqat sinov uchun).
+{$SITE_DOMAIN} {
+	encode gzip
+	request_body {
+		max_size 20MB
+	}
+	handle_path /media/* {
+		root * /srv/media
+		file_server
+	}
+	reverse_proxy web:8000
+}

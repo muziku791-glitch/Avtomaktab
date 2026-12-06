@@ -1,19 +1,54 @@
+# Server uchun: docker compose up -d --build
+# Kerakli qiymatlar .env faylida (deploy/install.sh avtomatik yaratadi).
 services:
   db:
     image: postgres:17
+    restart: unless-stopped
     env_file: .env
     volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      retries: 20
+
   web:
     build: .
+    restart: unless-stopped
     env_file: .env
-    depends_on: [db]
-    ports: ["8000:8000"]
+    depends_on:
+      db: {condition: service_healthy}
+    command: sh -c "python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --timeout 60"
     volumes: [media:/app/media]
+
   bot:
     build: .
+    restart: unless-stopped
     env_file: .env
-    depends_on: [db]
+    depends_on: [web]
     command: python -m bot.main
+
+  # Kunlik vazifalar (Toshkent vaqti): tabel 00:05, direktorga hisobot 20:00, baza zaxirasi 03:00.
+  cron:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    depends_on: [web]
+    command: python deploy/scheduler.py
+    volumes: [backups:/backups, media:/app/media]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    env_file: .env
+    ports: ["80:80", "443:443"]
+    depends_on: [web]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - media:/srv/media:ro
+      - caddy_data:/data
+
 volumes:
   pgdata:
   media:
+  backups:
+  caddy_data:

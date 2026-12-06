@@ -135,6 +135,10 @@ async def refund_decision(cb: CallbackQuery):
 
 async def main():
     logging.basicConfig(level=logging.INFO)
+    if not settings.TELEGRAM_BOT_TOKEN:
+        logging.warning("TELEGRAM_BOT_TOKEN .env da yo'q: bot o'chirilgan. Token qo'shib, 'docker compose up -d' qiling.")
+        while True:
+            await asyncio.sleep(3600)
     bot = Bot(settings.TELEGRAM_BOT_TOKEN)
     await dp.start_polling(bot)
 
