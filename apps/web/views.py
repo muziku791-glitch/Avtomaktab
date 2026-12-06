@@ -1,0 +1,292 @@
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.db.models import Q
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.http import require_POST
+
+from apps.accounts.models import Role
+from apps.finance import services
+from apps.finance.models import (
+    CashAccount, CashTransfer, ExpenseRequest, Payment, PaymentAttachment, Refund, Supplier,
+)
+from apps.finance.reports import dashboard as dashboard_data
+from apps.students.models import Enrollment, Group, Student
+
+from .forms import (
+    EnrollForm, ExpenseForm, ExpenseRequestForm, GroupTransferForm, HandoverForm, PaymentForm, RefundForm,
+)
+
+
+def _back(request, default):
+    nxt = request.POST.get("next")
+    if nxt and url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        return redirect(nxt)
+    return redirect(default)
+
+
+def _scope(user):
+    return None if user.sees_all_branches else user.branch
+
+
+def _groups_for(user):
+    qs = Group.objects.exclude(status=Group.Status.FINISHED).select_related("branch", "category")
+    return qs if user.sees_all_branches else qs.filter(branch=user.branch)
+
+
+def _run(request, fn, ok_message, /, **kwargs):
+    """Servisni chaqiradi; xatoni foydalanuvchiga tushunarli xabar qilib ko'rsatadi."""
+    try:
+        result = fn(**kwargs)
+    except (ValidationError, PermissionDenied) as exc:
+        messages.error(request, "; ".join(getattr(exc, "messages", [str(exc)])))
+        return None
+    messages.success(request, ok_message)
+    return result or True
+
+
+# --- bosh sahifa ------------------------------------------------------------
+
+@login_required
+def dashboard(request):
+    user = request.user
+    data = dashboard_data(_scope(user))
+    kinds = {k: 0 for k in CashAccount.Kind.values}
+    for a in data["accounts"]:
+        kinds[a["kind"]] += a["balance"]
+    ctx = {
+        "d": data,
+        "central_cash": kinds[CashAccount.Kind.CENTRAL_CASH],
+        "central_bank": kinds[CashAccount.Kind.CENTRAL_BANK],
+        "group_debts": data["group_debts"][:15],
+        "suppliers": [s for s in Supplier.objects.all() if s.debt][:8],
+        "expense_requests": ExpenseRequest.objects.filter(status=ExpenseRequest.Status.PENDING).select_related("branch")[:10],
+        "approved_refunds": Refund.objects.filter(status=Refund.Status.APPROVED).select_related("enrollment__student", "enrollment__group"),
+        "is_central_cashier": user.role == Role.CENTRAL_CASHIER or user.is_superuser,
+        "refunds": Refund.objects.filter(status=Refund.Status.PENDING).select_related("enrollment__student", "enrollment__group")[:10],
+        "is_director": user.role == Role.DIRECTOR or user.is_superuser,
+    }
+    return render(request, "web/dashboard.html", ctx)
+
+
+# --- o'quvchilar --------------------------------------------------------------
+
+@login_required
+def students(request):
+    user = request.user
+    qs = Enrollment.objects.select_related("student", "group", "group__branch", "group__category").order_by("-date")
+    if not user.sees_all_branches:
+        qs = qs.filter(group__branch=user.branch)
+    q = request.GET.get("q", "").strip()
+    if q:
+        qs = qs.filter(Q(student__last_name__icontains=q) | Q(student__first_name__icontains=q)
+                       | Q(student__phone__icontains=q) | Q(group__number=q))
+    status = request.GET.get("status", "active")
+    if status:
+        qs = qs.filter(status=status)
+    rows = list(qs[:200])
+    if request.GET.get("debt"):
+        rows = [e for e in rows if e.debt > 0]
+    return render(request, "web/students.html", {"rows": rows, "q": q, "status": status, "statuses": Enrollment.Status.choices})
+
+
+@login_required
+def enroll(request):
+    user = request.user
+    groups = _groups_for(user)
+    form = EnrollForm(request.POST or None, request.FILES or None, groups=groups)
+    if request.method == "POST" and form.is_valid():
+        d = form.cleaned_data
+        try:
+            with transaction.atomic():
+                if not user.sees_all_branches and d["group"].branch_id != user.branch_id:
+                    raise PermissionDenied("Bu guruh boshqa filialga tegishli.")
+                student = Student.objects.create(
+                    last_name=d["last_name"], first_name=d["first_name"], middle_name=d["middle_name"],
+                    phone=d["phone"], pinfl=d["pinfl"], passport=d["passport"], birth_date=d["birth_date"],
+                )
+                enrollment = Enrollment.objects.create(
+                    student=student, group=d["group"], contract_number=d["contract_number"],
+                    price=d["price"] if d["price"] is not None else d["group"].price,
+                    discount=d["discount"] or 0, date=timezone.localdate(), created_by=user,
+                )
+                if d["first_payment"]:
+                    payment = services.receive_payment(enrollment=enrollment, amount=d["first_payment"], method=d["method"], user=user)
+                    if d["attachment"]:
+                        PaymentAttachment.objects.create(payment=payment, file=d["attachment"], uploaded_by=user)
+        except (ValidationError, PermissionDenied) as exc:
+            messages.error(request, "; ".join(getattr(exc, "messages", [str(exc)])))
+        else:
+            messages.success(request, f"{student} {enrollment.group.number}-guruhga qabul qilindi.")
+            return redirect("enrollment", pk=enrollment.pk)
+    return render(request, "web/enroll.html", {"form": form})
+
+
+@login_required
+def enrollment(request, pk):
+    user = request.user
+    e = get_object_or_404(Enrollment.objects.select_related("student", "group__branch", "group__category"), pk=pk)
+    if not user.sees_all_branches and e.group.branch_id != user.branch_id:
+        raise PermissionDenied
+    pay_form = PaymentForm(prefix="pay")
+    transfer_form = GroupTransferForm(prefix="trf", groups=_groups_for(user).exclude(pk=e.group_id))
+    refund_form = RefundForm(prefix="ref")
+
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if action == "pay":
+            pay_form = PaymentForm(request.POST, request.FILES, prefix="pay")
+            if pay_form.is_valid():
+                d = pay_form.cleaned_data
+                payment = _run(request, services.receive_payment, "To'lov qabul qilindi.", enrollment=e,
+                               amount=d["amount"], method=d["method"], user=user, receipt_number=d["receipt_number"])
+                if payment and d["attachment"]:
+                    PaymentAttachment.objects.create(payment=payment, file=d["attachment"], uploaded_by=user)
+                if payment:
+                    return redirect("enrollment", pk=e.pk)
+        elif action == "transfer":
+            transfer_form = GroupTransferForm(request.POST, prefix="trf", groups=_groups_for(user).exclude(pk=e.group_id))
+            if transfer_form.is_valid():
+                new = _run(request, services.transfer_to_group, "O'quvchi yangi guruhga o'tkazildi.",
+                           enrollment=e, new_group=transfer_form.cleaned_data["new_group"], user=user)
+                if new:
+                    return redirect("enrollment", pk=new.pk)
+        elif action == "refund":
+            refund_form = RefundForm(request.POST, prefix="ref")
+            if refund_form.is_valid():
+                if _run(request, services.request_refund, "Pul qaytarish so'rovi direktorga yuborildi.", enrollment=e,
+                        amount=refund_form.cleaned_data["amount"], reason=refund_form.cleaned_data["reason"], user=user):
+                    return redirect("enrollment", pk=e.pk)
+
+    ctx = {
+        "e": e,
+        "payments": e.payments.select_related("created_by").prefetch_related("attachments"),
+        "refunds": e.refunds.all(),
+        "pay_form": pay_form, "transfer_form": transfer_form, "refund_form": refund_form,
+    }
+    return render(request, "web/enrollment.html", ctx)
+
+
+# --- kassalar -----------------------------------------------------------------
+
+@login_required
+def cash(request):
+    user = request.user
+    accounts = CashAccount.objects.select_related("branch").order_by("-branch__is_central", "branch__name", "kind")
+    transfers = CashTransfer.objects.select_related("from_account__branch", "to_account__branch", "sent_by")
+    pending_payments = Payment.objects.none()
+    if not user.sees_all_branches:
+        accounts = accounts.filter(branch=user.branch)
+        transfers = transfers.filter(Q(from_account__branch=user.branch) | Q(to_account__branch=user.branch))
+    if user.role == Role.CENTRAL_CASHIER or user.is_superuser:
+        pending_payments = Payment.objects.filter(status=Payment.Status.PENDING).select_related(
+            "enrollment__student", "enrollment__group", "branch").prefetch_related("attachments")
+
+    form = HandoverForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        if _run(request, services.send_to_central, "Pul markazga yuborildi. Markaziy kassir qabul qilishini kuting.",
+                branch=user.branch, amount=form.cleaned_data["amount"], courier=form.cleaned_data["courier"], user=user):
+            return redirect("cash")
+
+    ctx = {
+        "accounts": accounts,
+        "in_transit": transfers.filter(status=CashTransfer.Status.IN_TRANSIT),
+        "history": transfers.exclude(status=CashTransfer.Status.IN_TRANSIT)[:30],
+        "pending_payments": pending_payments,
+        "form": form,
+        "can_handover": user.role in (Role.BRANCH_CASHIER, Role.BRANCH_MANAGER),
+    }
+    return render(request, "web/cash.html", ctx)
+
+
+@login_required
+@require_POST
+def transfer_action(request, pk):
+    t = get_object_or_404(CashTransfer, pk=pk)
+    if request.POST.get("action") == "accept":
+        received = request.POST.get("received_amount") or None
+        _run(request, services.accept_transfer, "Pul qabul qilindi.", transfer=t, user=request.user, received_amount=received)
+    else:
+        _run(request, services.reject_transfer, "O'tkazma rad etildi, pul qaytarildi.", transfer=t, user=request.user,
+             comment=request.POST.get("comment", ""))
+    return _back(request, "cash")
+
+
+@login_required
+@require_POST
+def payment_action(request, pk):
+    p = get_object_or_404(Payment, pk=pk)
+    approve = request.POST.get("action") == "confirm"
+    _run(request, services.confirm_bank_payment, "To'lov tasdiqlandi." if approve else "To'lov rad etildi.",
+         payment=p, user=request.user, approve=approve, comment=request.POST.get("comment", ""))
+    return redirect("cash")
+
+
+# --- xarajatlar ---------------------------------------------------------------
+
+@login_required
+def expenses(request):
+    user = request.user
+    requests_qs = ExpenseRequest.objects.select_related("branch", "category", "requested_by")
+    if not user.sees_all_branches:
+        requests_qs = requests_qs.filter(branch=user.branch)
+    is_branch = user.role in (Role.BRANCH_CASHIER, Role.BRANCH_MANAGER)
+    req_form = ExpenseRequestForm(request.POST or None, prefix="req")
+    exp_form = ExpenseForm(prefix="exp")
+
+    if request.method == "POST":
+        if request.POST.get("action") == "request" and req_form.is_valid():
+            d = req_form.cleaned_data
+            if _run(request, services.request_expense, "So'rov direktorga yuborildi.", branch=user.branch,
+                    amount=d["amount"], purpose=d["purpose"], category=d["category"], user=user):
+                return redirect("expenses")
+        elif request.POST.get("action") == "spend":
+            exp_form = ExpenseForm(request.POST, request.FILES, prefix="exp")
+            if exp_form.is_valid():
+                d = exp_form.cleaned_data
+                kind = CashAccount.Kind.BRANCH_EXPENSE if is_branch else CashAccount.Kind.CENTRAL_CASH
+                branch = user.branch if is_branch else services.central_branch()
+                if _run(request, services.record_expense, "Xarajat yozildi.", account=services.get_account(branch, kind),
+                        amount=d["amount"], user=user, date=timezone.localdate(), category=d["category"],
+                        supplier=d["supplier"], comment=d["comment"], receipt=d["receipt"]):
+                    return redirect("expenses")
+
+    ctx = {
+        "requests": requests_qs[:50],
+        "req_form": req_form, "exp_form": exp_form,
+        "is_branch": is_branch,
+        "is_director": user.role == Role.DIRECTOR or user.is_superuser,
+        "is_central_cashier": user.role == Role.CENTRAL_CASHIER or user.is_superuser,
+        "can_spend": is_branch or user.role == Role.CENTRAL_CASHIER,
+    }
+    return render(request, "web/expenses.html", ctx)
+
+
+@login_required
+@require_POST
+def expense_action(request, pk):
+    r = get_object_or_404(ExpenseRequest, pk=pk)
+    action = request.POST.get("action")
+    if action in ("approve", "reject"):
+        _run(request, services.decide_expense, "Tasdiqlandi." if action == "approve" else "Rad etildi.",
+             request=r, user=request.user, approve=action == "approve", comment=request.POST.get("comment", ""))
+    elif action == "fund":
+        _run(request, services.fund_expense, "Pul filialga yuborildi. Filial qabul qilishini kuting.", request=r, user=request.user)
+    return _back(request, "expenses")
+
+
+@login_required
+@require_POST
+def refund_action(request, pk):
+    r = get_object_or_404(Refund, pk=pk)
+    action = request.POST.get("action")
+    if action in ("approve", "reject"):
+        _run(request, services.decide_refund, "Tasdiqlandi." if action == "approve" else "Rad etildi.",
+             refund=r, user=request.user, approve=action == "approve", approved_amount=request.POST.get("approved_amount") or None)
+    elif action == "pay":
+        account = services.get_account(services.central_branch(), request.POST.get("kind", CashAccount.Kind.CENTRAL_CASH))
+        _run(request, services.pay_refund, "Pul o'quvchiga qaytarildi.", refund=r, account=account, user=request.user)
+    return _back(request, "dashboard")

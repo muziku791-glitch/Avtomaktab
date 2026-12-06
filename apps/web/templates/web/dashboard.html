@@ -1,0 +1,81 @@
+{% extends "web/base.html" %}
+{% load pul %}
+{% block title %}Bosh sahifa{% endblock %}
+{% block content %}
+<div class="head">
+  <h1>Bugungi holat</h1>
+  <div class="filters">
+    <a class="btn primary" href="{% url 'enroll' %}">+ O'quvchi qabul qilish</a>
+  </div>
+</div>
+
+<div class="card kpis">
+  <div><div class="k">Markaziy kassa</div><div class="v">{{ central_cash|pul }}</div></div>
+  <div><div class="k">Bank hisobi</div><div class="v">{{ central_bank|pul }}</div></div>
+  <div><div class="k">Yo'lda</div><div class="v warn">{{ d.in_transit|pul }}</div></div>
+  <div><div class="k">O'quvchilar qarzi</div><div class="v">{{ d.students_debt|pul }}</div></div>
+  <div><div class="k">Xizmatchilarga qarz</div><div class="v danger">{{ d.suppliers_debt|pul }}</div></div>
+</div>
+
+<div class="row">
+  <section class="card wide">
+    <div class="title"><h2>Guruhlar bo'yicha qarzdorlik</h2><a href="{% url 'students' %}?debt=1">Qarzdor o'quvchilar</a></div>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>Guruh</th><th>Filial</th><th>Kat.</th><th>Boshlanish</th><th class="num">O'quvchi</th><th class="num">Shartnoma</th><th class="num">To'langan</th><th class="num">Qarz</th></tr></thead>
+      <tbody>
+      {% for r in group_debts %}
+        <tr><td><a href="{% url 'students' %}?q={{ r.group }}">{{ r.group }}</a></td><td>{{ r.branch }}</td><td>{{ r.category }}</td><td>{{ r.start_date|date:"d.m.Y" }}</td>
+          <td class="num">{{ r.students }}</td><td class="num mono">{{ r.contract_total|pul }}</td><td class="num mono">{{ r.paid|pul }}</td>
+          <td class="num mono {% if r.debt > 0 %}danger{% endif %}">{{ r.debt|pul }}</td></tr>
+      {% empty %}<tr><td colspan="8" class="empty">Hali guruh yo'q. Guruhlarni Sozlamalar orqali yoki Excel import bilan qo'shing.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <section class="narrow">
+    <div class="card">
+      <div class="title"><h2>Tasdiq kutilmoqda</h2></div>
+      {% for r in expense_requests %}
+      <div class="item">
+        <div class="grow"><b>{{ r.branch }}</b> · xarajat, {{ r.purpose }}<br><span class="mono">{{ r.amount|pul }}</span></div>
+        {% if is_director %}
+        <form method="post" action="{% url 'expense-action' r.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{% url 'dashboard' %}">
+          <button class="btn sm primary" name="action" value="approve">Tasdiqlash</button>
+          <button class="btn sm danger" name="action" value="reject">Rad</button></form>
+        {% else %}<span class="badge wait">Direktorda</span>{% endif %}
+      </div>
+      {% endfor %}
+      {% for r in refunds %}
+      <div class="item">
+        <div class="grow"><b>{{ r.enrollment.group.number }}-guruh</b> · pul qaytarish, {{ r.enrollment.student }}<br><span class="mono">{{ r.requested_amount|pul }}</span> <span class="muted">{{ r.reason }}</span></div>
+        {% if is_director %}
+        <form method="post" action="{% url 'refund-action' r.pk %}">{% csrf_token %}
+          <button class="btn sm primary" name="action" value="approve">Tasdiqlash</button>
+          <button class="btn sm danger" name="action" value="reject">Rad</button></form>
+        {% else %}<span class="badge wait">Direktorda</span>{% endif %}
+      </div>
+      {% endfor %}
+      {% if is_central_cashier %}{% for r in approved_refunds %}
+      <div class="item">
+        <div class="grow"><b>Qaytarish tasdiqlangan</b> · {{ r.enrollment.student }}<br><span class="mono">{{ r.approved_amount|pul }}</span></div>
+        <form method="post" action="{% url 'refund-action' r.pk %}">{% csrf_token %}<input type="hidden" name="kind" value="central_cash">
+          <button class="btn sm primary" name="action" value="pay">Kassadan berish</button></form>
+      </div>
+      {% endfor %}{% endif %}
+      {% if not expense_requests and not refunds %}<div class="empty">Tasdiq kutayotgan so'rov yo'q.</div>{% endif %}
+      {% if d.pending.transfers or d.pending.bank_payments %}
+      <div class="item"><div class="grow muted">Yo'lda: {{ d.pending.transfers }} ta o'tkazma · Bank to'lovlari: {{ d.pending.bank_payments }} ta</div><a href="{% url 'cash' %}">Kassalar</a></div>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <div class="title"><h2>Tashqi xizmatchilarga qarz</h2><a href="{% url 'admin:finance_supplier_changelist' %}">Hammasi</a></div>
+      {% for s in suppliers %}<div class="item"><span class="grow">{{ s.name }} <span class="muted">· {{ s.service }}</span></span><span class="mono">{{ s.debt|pul }}</span></div>
+      {% empty %}<div class="empty">Qarz yo'q.</div>{% endfor %}
+    </div>
+  </section>
+</div>
+{% endblock %}

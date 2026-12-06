@@ -1,0 +1,13 @@
+{% load static %}<!doctype html>
+<html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kirish · Avtomaktab</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{% static 'web/app.css' %}"></head>
+<body><div class="card login">
+<h1 style="margin-bottom:18px">Avtomaktab · Kirish</h1>
+{% if form.errors %}<div class="msg error" style="margin-bottom:12px">Login yoki parol noto'g'ri.</div>{% endif %}
+<form method="post" class="form" style="grid-template-columns:1fr">{% csrf_token %}
+<label>Login<input name="username" autocomplete="username" required autofocus></label>
+<label>Parol<input type="password" name="password" autocomplete="current-password" required></label>
+<button class="btn primary" type="submit">Kirish</button>
+</form></div></body></html>

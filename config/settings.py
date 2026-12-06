@@ -28,6 +28,7 @@ INSTALLED_APPS = [
     "apps.finance",
     "apps.staff",
     "apps.imports",
+    "apps.web",
 ]
 
 MIDDLEWARE = [
@@ -53,6 +54,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "apps.web.context.sidebar",
             ],
         },
     },
@@ -111,3 +113,7 @@ REST_FRAMEWORK = {
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 # Filial kassasida shuncha kundan ortiq topshirilmagan pul tursa ogohlantirish.
 UNDELIVERED_CASH_ALERT_DAYS = int(os.environ.get("UNDELIVERED_CASH_ALERT_DAYS", "7"))
+
+LOGIN_URL = "login"
+LOGIN_REDIRECT_URL = "dashboard"
+LOGOUT_REDIRECT_URL = "login"

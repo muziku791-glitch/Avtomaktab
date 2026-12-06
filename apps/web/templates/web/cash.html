@@ -1,0 +1,66 @@
+{% extends "web/base.html" %}
+{% load pul %}
+{% block title %}Kassalar{% endblock %}
+{% block content %}
+<div class="head"><h1>Kassalar va to'lovlar</h1></div>
+<div class="card scroll"><table>
+  <thead><tr><th>Kassa / hisob</th><th>Filial</th><th class="num">Qoldiq</th></tr></thead>
+  <tbody>{% for a in accounts %}<tr><td>{{ a.get_kind_display }}</td><td>{{ a.branch }}</td><td class="num mono">{{ a.balance|pul }}</td></tr>
+  {% empty %}<tr><td colspan="3" class="empty">Kassa hali ochilmagan: birinchi to'lov bilan avtomatik ochiladi.</td></tr>{% endfor %}</tbody>
+</table></div>
+
+<div class="row">
+  <section class="wide" style="display:flex;flex-direction:column;gap:18px">
+    <div class="card">
+      <div class="title"><h2>Yo'lda (qabul qilinishi kutilmoqda)</h2></div>
+      {% for t in in_transit %}
+      <div class="item">
+        <div class="grow"><b>{{ t.get_kind_display }}</b> · {{ t.from_account.branch }} → {{ t.to_account.branch }}<br>
+          <span class="mono">{{ t.amount|pul }}</span> <span class="muted">{{ t.sent_at|date:"d.m H:i" }}, {{ t.sent_by }}{% if t.courier %}, olib boruvchi: {{ t.courier }}{% endif %}</span></div>
+        <form method="post" action="{% url 'transfer-action' t.pk %}" class="filters">{% csrf_token %}
+          <label class="muted">Sanalgan <input name="received_amount" placeholder="{{ t.amount|floatformat:'0' }}" size="10"></label>
+          <button class="btn sm primary" name="action" value="accept">Qabul qildim</button>
+          <button class="btn sm danger" name="action" value="reject">Rad</button>
+        </form>
+      </div>
+      {% empty %}<div class="empty">Yo'lda pul yo'q.</div>{% endfor %}
+    </div>
+
+    {% if pending_payments %}
+    <div class="card">
+      <div class="title"><h2>Bank to'lovlari: ko'chirma bilan solishtiring</h2></div>
+      {% for p in pending_payments %}
+      <div class="item">
+        <div class="grow"><b>{{ p.enrollment.student }}</b> · {{ p.enrollment.group.number }}-guruh, {{ p.branch }}<br>
+          <span class="mono">{{ p.amount|pul }}</span> <span class="muted">{{ p.get_method_display }}</span>
+          {% for a in p.attachments.all %} · <a href="{{ a.file.url }}">chek</a>{% endfor %}</div>
+        <form method="post" action="{% url 'payment-action' p.pk %}">{% csrf_token %}
+          <button class="btn sm primary" name="action" value="confirm">Tasdiqlash</button>
+          <button class="btn sm danger" name="action" value="reject">Rad</button></form>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="card scroll">
+      <div class="title"><h2>O'tkazmalar tarixi</h2></div>
+      <table><thead><tr><th>Sana</th><th>Turi</th><th>Qayerdan → qayerga</th><th class="num">Yuborilgan</th><th class="num">Qabul qilingan</th><th>Holat</th></tr></thead>
+      <tbody>{% for t in history %}<tr><td>{{ t.sent_at|date:"d.m.Y" }}</td><td>{{ t.get_kind_display }}</td><td>{{ t.from_account.branch }} → {{ t.to_account.branch }}</td>
+        <td class="num mono">{{ t.amount|pul }}</td><td class="num mono {% if t.received_amount != t.amount %}danger{% endif %}">{{ t.received_amount|pul }}</td>
+        <td><span class="badge {% if t.status == 'accepted' %}ok{% else %}no{% endif %}">{{ t.get_status_display }}</span></td></tr>
+      {% empty %}<tr><td colspan="6" class="empty">Hali o'tkazma yo'q.</td></tr>{% endfor %}</tbody></table>
+    </div>
+  </section>
+
+  {% if can_handover %}
+  <section class="narrow">
+    <form method="post" class="card">{% csrf_token %}
+      <div class="title"><h2>Markazga topshirish</h2></div>
+      <div class="body"><div class="form" style="grid-template-columns:1fr">{% include "web/_form.html" %}</div>
+      <p class="muted">Pul "yo'lda" bo'ladi va markaziy kassir "Qabul qildim" bosgach markaziy kassaga o'tadi.</p>
+      <button class="btn primary">Topshirish</button></div>
+    </form>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

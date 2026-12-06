@@ -34,8 +34,8 @@ python -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env   # DJANGO_DEBUG=1 qiling; POSTGRES_DB bo'sh bo'lsa SQLite ishlatiladi
 python manage.py migrate
-python manage.py createsuperuser
-python manage.py runserver      # http://localhost:8000/admin/
+python manage.py demo_data      # namunaviy 4 filial; loginlar: direktor, markaz, kassir1..4, parol demo12345
+python manage.py runserver      # http://localhost:8000/  (sozlamalar: /admin/)
 python manage.py test           # pul qoidalari testlari
 ```
 
@@ -43,8 +43,18 @@ Tabel har kuni yozilishi uchun cron: `python manage.py fill_timesheet`.
 
 Server: `docker compose up -d` (Postgres + web + bot). Shaxsiy ma'lumotlar O'zbekistondagi serverda saqlanishi kerak.
 
+## Web oynalar (B dizayn)
+
+| Manzil | Oyna |
+| --- | --- |
+| `/` | Direktor paneli: kassa va bank qoldig'i, yo'ldagi pul, guruhlar qarzi, tasdiqlar, xizmatchilarga qarz |
+| `/oquvchilar/` | O'quvchilar ro'yxati, qidiruv, qarzdorlar |
+| `/oquvchilar/yangi/` | O'quvchi qabul qilish va birinchi to'lov |
+| `/shartnoma/<id>/` | To'lov qabul qilish, boshqa guruhga o'tkazish, pul qaytarish so'rovi |
+| `/kassalar/` | Kassalar, markazga topshirish, "Qabul qildim", bank to'lovlarini tasdiqlash |
+| `/xarajatlar/` | Xarajat so'rovi, direktor tasdig'i, pul berish, sarfni yozish |
+
 ## Keyingi qadamlar
 
-1. Tanlangan dizayn bo'yicha web oynalar (direktor paneli, kassir oynasi, kassalar, tasdiqlar).
-2. Excel importni ishlovchi qism (shablonlar tayyor: `apps/imports/templates_xlsx.py`).
-3. Botdan xabarnomalar yuborish (yangi o'tkazma, xarajat so'rovi, kunlik hisobot).
+1. Excel importni ishlovchi qism (shablonlar tayyor: `apps/imports/templates_xlsx.py`).
+2. Botdan xabarnomalar yuborish (yangi o'tkazma, xarajat so'rovi, kunlik hisobot).

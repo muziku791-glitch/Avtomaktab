@@ -1,0 +1,40 @@
+{% load static pul %}<!doctype html>
+{% load pul %}
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Avtomaktab{% endblock %} · Avtomaktab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{% static 'web/app.css' %}">
+</head>
+<body>
+<div class="layout">
+  <nav class="side" aria-label="Asosiy menyu">
+    <div class="brand">Avtomaktab <span>·</span> Boshqaruv</div>
+    {% with n=request.resolver_match.url_name %}
+    <a href="{% url 'dashboard' %}" class="{% if n == 'dashboard' %}active{% endif %}">Bosh sahifa</a>
+    <a href="{% url 'students' %}" class="{% if n == 'students' or n == 'enroll' or n == 'enrollment' %}active{% endif %}">O'quvchilar va guruhlar</a>
+    <a href="{% url 'cash' %}" class="{% if n == 'cash' %}active{% endif %}">Kassalar va to'lovlar</a>
+    <a href="{% url 'expenses' %}" class="{% if n == 'expenses' %}active{% endif %}">Xarajatlar</a>
+    <a href="{% url 'admin:finance_supplier_changelist' %}">Tashqi xizmatchilar</a>
+    <a href="{% url 'admin:staff_timesheet_changelist' %}">Ustozlar va tabel</a>
+    {% endwith %}
+    {% if side_balances %}
+    <div class="label">Filial kassalari</div>
+    {% for b in side_balances %}<div class="bal"><span>{{ b.name }}</span><span class="mono">{{ b.balance|pul }}</span></div>{% endfor %}
+    {% endif %}
+    <div class="bottom">
+      {% if user.is_staff %}<a href="{% url 'admin:index' %}" style="padding:0">Sozlamalar</a><br><br>{% endif %}
+      {{ user }} · {{ user.get_role_display }}
+      <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit">Chiqish</button></form>
+    </div>
+  </nav>
+  <main>
+    {% if messages %}<div class="msgs">{% for m in messages %}<div class="msg {{ m.tags }}">{{ m }}</div>{% endfor %}</div>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+</body>
+</html>
