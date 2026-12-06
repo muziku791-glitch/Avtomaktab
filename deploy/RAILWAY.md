@@ -63,5 +63,5 @@ Baza migratsiyalari web ishga tushganda avtomatik bajariladi.
 ### Shell'siz admin yaratish
 
 web xizmatining **Variables** bo'limiga `DJANGO_SUPERUSER_USERNAME` va `DJANGO_SUPERUSER_PASSWORD` qo'shing.
-Keyingi ishga tushishda shu login bosh direktor sifatida yaratiladi (bor bo'lsa o'zgarmaydi).
-Kirgandan keyin parol o'zgaruvchisini o'chirib qo'yish mumkin.
+Keyingi ishga tushishda shu login bosh direktor sifatida yaratiladi, bor bo'lsa paroli yangilanadi.
+Kirgandan keyin parol o'zgaruvchisini o'chiring.

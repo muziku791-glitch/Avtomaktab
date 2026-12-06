@@ -2,8 +2,8 @@
 
 DJANGO_SUPERUSER_USERNAME va DJANGO_SUPERUSER_PASSWORD berilgan bo'lsa va bunday
 foydalanuvchi hali yo'q bo'lsa, u bosh direktor roli bilan yaratiladi.
-Foydalanuvchi allaqachon bor bo'lsa, hech narsa o'zgarmaydi (parol saytda almashtirilsa ham
-qayta yozilmaydi).
+Foydalanuvchi allaqachon bor bo'lsa, paroli o'zgaruvchidagi qiymatga yangilanadi.
+Kirib olgach DJANGO_SUPERUSER_PASSWORD ni o'chiring, aks holda har ishga tushishda parol qayta yoziladi.
 """
 import os
 
@@ -20,8 +20,13 @@ class Command(BaseCommand):
         password = os.environ.get("DJANGO_SUPERUSER_PASSWORD", "")
         if not username or not password:
             return
-        if User.objects.filter(username=username).exists():
-            self.stdout.write(f"Admin '{username}' allaqachon bor, o'zgartirilmadi.")
+        user = User.objects.filter(username=username).first()
+        if user:
+            user.set_password(password)
+            user.is_superuser = user.is_staff = user.is_active = True
+            user.role = Role.DIRECTOR
+            user.save()
+            self.stdout.write(f"Admin '{username}' paroli o'zgaruvchidagi qiymatga yangilandi.")
             return
         user = User.objects.create_superuser(username=username, password=password, email="")
         user.role = Role.DIRECTOR
