@@ -18,7 +18,7 @@ from aiogram.types import CallbackQuery, KeyboardButton, Message, ReplyKeyboardM
 from asgiref.sync import sync_to_async  # noqa: E402
 from django.conf import settings  # noqa: E402
 
-from apps.accounts.models import Role, User  # noqa: E402
+from apps.accounts.models import User  # noqa: E402
 from apps.finance import services  # noqa: E402
 from apps.finance.models import CashTransfer, ExpenseRequest, Payment, Refund  # noqa: E402
 from apps.finance.reports import dashboard  # noqa: E402
@@ -32,13 +32,13 @@ def _money(v) -> str:
 
 @sync_to_async
 def _user_by_tg(tg_id):
-    return User.objects.filter(telegram_id=tg_id, is_active=True).select_related("branch").first()
+    return User.objects.filter(telegram_id=tg_id, is_active=True).select_related("branch", "role").first()
 
 
 @sync_to_async
 def _link_phone(tg_id, phone):
     digits = "".join(ch for ch in phone if ch.isdigit())[-9:]
-    user = User.objects.filter(phone__endswith=digits, is_active=True).first()
+    user = User.objects.filter(phone__endswith=digits, is_active=True).select_related("role").first() if len(digits) == 9 else None
     if user:
         user.telegram_id = tg_id
         user.save(update_fields=["telegram_id"])
@@ -49,7 +49,7 @@ def _link_phone(tg_id, phone):
 async def start(message: Message):
     user = await _user_by_tg(message.from_user.id)
     if user:
-        await message.answer(f"Salom, {user}! Rolingiz: {user.get_role_display()}.\n/hisobot — qisqa hisobot")
+        await message.answer(f"Salom, {user}! Rolingiz: {user.role_name}.\n/hisobot — qisqa hisobot")
         return
     kb = ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text="Telefon raqamni yuborish", request_contact=True)]], resize_keyboard=True)
     await message.answer("Tizimga ulanish uchun telefon raqamingizni yuboring.", reply_markup=kb)
@@ -61,13 +61,13 @@ async def contact(message: Message):
         await message.answer("Faqat o'z raqamingizni yuboring.")
         return
     user = await _link_phone(message.from_user.id, message.contact.phone_number)
-    await message.answer(f"Ulandi: {user} ({user.get_role_display()})" if user else "Bu raqam tizimda topilmadi. Administratorga murojaat qiling.")
+    await message.answer(f"Ulandi: {user} ({user.role_name})" if user else "Bu raqam tizimda topilmadi. Administratorga murojaat qiling.")
 
 
 @dp.message(Command("hisobot"))
 async def report(message: Message):
     user = await _user_by_tg(message.from_user.id)
-    if not user or user.role not in (Role.DIRECTOR, Role.ACCOUNTANT, Role.CENTRAL_CASHIER):
+    if not user or not await sync_to_async(user.can)("reports"):
         await message.answer("Bu buyruq faqat markaziy ofis uchun.")
         return
     d = await sync_to_async(dashboard)()

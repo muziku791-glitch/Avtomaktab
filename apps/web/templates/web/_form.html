@@ -1,2 +1,2 @@
-{% for f in form %}<label class="{% if f.field.widget.input_type == 'checkbox' %}full{% endif %}">{{ f.label }}{{ f }}{% for e in f.errors %}<span class="err">{{ e }}</span>{% endfor %}</label>{% endfor %}
+{% for f in form %}{% if f.field.widget.input_type == 'checkbox' %}<label class="check full"><span>{{ f }} {{ f.label }}</span>{% for e in f.errors %}<span class="err">{{ e }}</span>{% endfor %}</label>{% else %}<label>{{ f.label }}{{ f }}{% if f.help_text %}<span class="help">{{ f.help_text }}</span>{% endif %}{% for e in f.errors %}<span class="err">{{ e }}</span>{% endfor %}</label>{% endif %}{% endfor %}
 {% for e in form.non_field_errors %}<div class="err full">{{ e }}</div>{% endfor %}

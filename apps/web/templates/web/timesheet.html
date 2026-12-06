@@ -1,0 +1,39 @@
+{% extends "web/base.html" %}
+{% load pul %}
+{% block title %}Tabel{% endblock %}
+{% block content %}
+<div class="head">
+  <h1>Ustozlar tabeli · {{ month }}.{{ year }}</h1>
+  <div class="filters">
+    <a class="btn sm" href="?oy={{ prev }}">‹ Oldingi oy</a><a class="btn sm" href="?oy={{ next }}">Keyingi oy ›</a>
+    <a class="btn sm" href="{% url 'settings-section' 'ustozlar' %}">Ustozlar ro'yxati</a>
+    <a class="btn sm" href="{% url 'settings-section' 'bayramlar' %}">Bayramlar</a>
+  </div>
+</div>
+<section class="card scroll">
+  <table class="grid-ts">
+    <thead><tr><th class="name">Xodim</th>{% for d in days %}<th>{{ d }}</th>{% endfor %}<th>Ishladi</th></tr></thead>
+    <tbody>{% for r in rows %}
+      <tr><td class="name">{{ r.emp.full_name }} <span class="muted">· {{ r.emp.branch }}</span></td>
+        {% for d, st, s in r.cells %}<td class="ts-{{ st }}" title="{{ st }}">{{ s }}</td>{% endfor %}<td><b>{{ r.worked }}</b></td></tr>
+    {% empty %}<tr><td class="empty" colspan="{{ days|length|add:2 }}">Ustoz qo'shilmagan. Sozlamalar → Ustozlar.</td></tr>{% endfor %}</tbody>
+  </table>
+  <div class="body muted">+ ishladi · "·" dam · K kasal · X kelmadi · T ta'til. Tabel har kuni 00:05 da avtomatik yoziladi.</div>
+</section>
+<div class="row">
+  <form method="post" class="card wide">{% csrf_token %}
+    <div class="title"><h2>Tabelni tuzatish</h2></div>
+    <div class="body"><div class="form">
+      <label>Xodim<select name="employee">{% for e in employees %}<option value="{{ e.pk }}">{{ e.full_name }}</option>{% endfor %}</select></label>
+      <label>Sana<input type="date" name="date" value="{{ today }}" required></label>
+      <label>Holat<select name="status">{% for v, l in statuses %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></label>
+    </div><br><button class="btn primary">Saqlash</button></div>
+  </form>
+  <section class="card narrow" style="display:block">
+    <div class="title"><h2>Maosh ({{ month }}.{{ year }})</h2>
+      <form method="post">{% csrf_token %}<button class="btn sm primary" name="action" value="payroll">Hisoblash</button></form></div>
+    {% for p in payrolls %}<div class="item"><span class="grow">{{ p.employee }} <span class="muted">· {{ p.worked_days }}/{{ p.work_days }} kun</span></span><span class="mono">{{ p.accrued|pul }}</span></div>
+    {% empty %}<div class="empty">Hali hisoblanmagan.</div>{% endfor %}
+  </section>
+</div>
+{% endblock %}

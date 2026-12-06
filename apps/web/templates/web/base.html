@@ -14,21 +14,20 @@
   <nav class="side" aria-label="Asosiy menyu">
     <div class="brand">Avtomaktab <span>·</span> Boshqaruv</div>
     {% with n=request.resolver_match.url_name %}
-    <a href="{% url 'dashboard' %}" class="{% if n == 'dashboard' %}active{% endif %}">Bosh sahifa</a>
-    <a href="{% url 'students' %}" class="{% if n == 'students' or n == 'enroll' or n == 'enrollment' %}active{% endif %}">O'quvchilar va guruhlar</a>
-    <a href="{% url 'cash' %}" class="{% if n == 'cash' %}active{% endif %}">Kassalar va to'lovlar</a>
-    <a href="{% url 'expenses' %}" class="{% if n == 'expenses' %}active{% endif %}">Xarajatlar</a>
-    <a href="{% url 'admin:finance_supplier_changelist' %}">Tashqi xizmatchilar</a>
-    <a href="{% url 'admin:staff_timesheet_changelist' %}">Ustozlar va tabel</a>
+    {% if can.reports %}<a href="{% url 'dashboard' %}" class="{% if n == 'dashboard' %}active{% endif %}">Bosh sahifa</a>{% endif %}
+    {% if can.payments or can.reports %}<a href="{% url 'students' %}" class="{% if n == 'students' or n == 'enroll' or n == 'enrollment' %}active{% endif %}">O'quvchilar va guruhlar</a>{% endif %}
+    {% if can.central_cash or can.branch_cash or can.reports %}<a href="{% url 'cash' %}" class="{% if n == 'cash' %}active{% endif %}">Kassalar va to'lovlar</a>{% endif %}
+    {% if can.central_cash or can.branch_cash or can.approve or can.reports %}<a href="{% url 'expenses' %}" class="{% if n == 'expenses' %}active{% endif %}">Xarajatlar</a>{% endif %}
+    {% if can.reports %}<a href="{% url 'settings-section' 'xizmatchilar' %}" class="{% if request.resolver_match.kwargs.slug == 'xizmatchilar' %}active{% endif %}">Tashqi xizmatchilar</a>{% endif %}
+    {% if can.staff %}<a href="{% url 'timesheet' %}" class="{% if n == 'timesheet' %}active{% endif %}">Ustozlar va tabel</a>{% endif %}
+    {% if can.settings or can.staff or can.import_data %}<a href="{% url 'settings' %}" class="{% if n == 'settings' or n == 'imports' or 'settings-' in n and request.resolver_match.kwargs.slug != 'xizmatchilar' %}active{% endif %}">Sozlamalar</a>{% endif %}
     {% endwith %}
     {% if side_balances %}
     <div class="label">Filial kassalari</div>
     {% for b in side_balances %}<div class="bal"><span>{{ b.name }}</span><span class="mono">{{ b.balance|pul }}</span></div>{% endfor %}
     {% endif %}
     <div class="bottom">
-      {% if user.is_superuser or user.role == 'director' or user.role == 'accountant' %}<a href="{% url 'imports' %}" style="padding:0">Excel import</a><br>{% endif %}
-      {% if user.is_staff %}<a href="{% url 'admin:index' %}" style="padding:0">Sozlamalar</a><br>{% endif %}<br>
-      {{ user }} · {{ user.get_role_display }}
+      {{ user }} · {{ user.role_name }}
       <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit">Chiqish</button></form>
     </div>
   </nav>

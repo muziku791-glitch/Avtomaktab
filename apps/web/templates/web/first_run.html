@@ -1,0 +1,12 @@
+{% load static %}<!doctype html>
+<html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tizimni sozlash · Avtomaktab</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{% static 'web/app.css' %}"></head>
+<body><div class="card login" style="max-width:520px">
+<h1>Avtomaktab · birinchi sozlash</h1>
+<p class="muted">Bosh direktor hisobini yarating. Keyin Sozlamalarda filiallar va xodimlarni qo'shasiz.</p>
+<form method="post" class="form" style="grid-template-columns:1fr 1fr">{% csrf_token %}
+{% include "web/_form.html" %}
+<button class="btn primary full" type="submit">Yaratish va kirish</button>
+</form></div></body></html>

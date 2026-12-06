@@ -18,9 +18,9 @@ class NotifyTests(TestCase):
         self.central = Branch.objects.create(name="Markaziy", is_central=True)
         self.b1 = Branch.objects.create(name="Filial 1")
         mk = lambda u, role, br, tg: User.objects.create_user(u, password="x", role=role, branch=br, telegram_id=tg)  # noqa: E731
-        self.director = mk("dir", Role.DIRECTOR, self.central, 1)
-        self.cc = mk("cc", Role.CENTRAL_CASHIER, self.central, 2)
-        self.k1 = mk("k1", Role.BRANCH_CASHIER, self.b1, 3)
+        self.director = mk("dir", Role.default("director"), self.central, 1)
+        self.cc = mk("cc", Role.default("central_cashier"), self.central, 2)
+        self.k1 = mk("k1", Role.default("branch_cashier"), self.b1, 3)
         g = Group.objects.create(number="101", branch=self.b1, category=Category.objects.create(code="B"), start_date=date(2026, 12, 10), price=4_000_000)
         self.e = Enrollment.objects.create(student=Student.objects.create(last_name="A", first_name="B"), group=g, price=4_000_000, date=date(2026, 12, 6), created_by=self.k1)
 

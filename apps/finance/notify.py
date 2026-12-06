@@ -8,9 +8,9 @@ import logging
 import urllib.request
 
 from django.conf import settings
-from django.db import transaction
+from django.db import models, transaction
 
-from apps.accounts.models import Role, User
+from apps.accounts.models import User
 
 log = logging.getLogger(__name__)
 OUTBOX: list[dict] = []
@@ -38,8 +38,10 @@ def send(chat_id: int, text: str, buttons=None):
         log.exception("Telegram xabari yuborilmadi: chat %s", chat_id)
 
 
-def _recipients(roles, branch=None):
-    qs = User.objects.filter(is_active=True, role__in=roles, telegram_id__isnull=False)
+def _recipients(capability: str, branch=None):
+    """Shu huquqqa ega, Telegram'ga ulangan faol xodimlar."""
+    qs = User.objects.filter(is_active=True, telegram_id__isnull=False).filter(
+        models.Q(is_superuser=True) | models.Q(**{f"role__can_{capability}": True}))
     if branch is not None:
         qs = qs.filter(branch=branch)
     return list(qs.values_list("telegram_id", flat=True))
@@ -57,7 +59,7 @@ def handover_sent(transfer):
     text = (f"Filialdan pul yuborildi: {transfer.from_account.branch}\n"
             f"Summa: {_money(transfer.amount)}\nOlib boruvchi: {transfer.courier or '—'}\n"
             "Pulni sanab, qabul qiling.")
-    for chat in _recipients([Role.CENTRAL_CASHIER]):
+    for chat in _recipients("central_cash"):
         send(chat, text, [("Qabul qildim", f"trf:{transfer.pk}:ok")])
 
 
@@ -65,7 +67,7 @@ def handover_sent(transfer):
 def expense_funded(transfer):
     text = (f"Markazdan xarajat puli yuborildi: {_money(transfer.amount)}\n"
             f"Maqsad: {transfer.expense_request.purpose}\nPulni olganingizda tasdiqlang.")
-    for chat in _recipients([Role.BRANCH_CASHIER, Role.BRANCH_MANAGER], branch=transfer.to_account.branch):
+    for chat in _recipients("branch_cash", branch=transfer.to_account.branch):
         send(chat, text, [("Qabul qildim", f"trf:{transfer.pk}:ok")])
 
 
@@ -75,7 +77,7 @@ def transfer_closed(transfer):
     text = f"{transfer.get_kind_display()} {status}: {_money(transfer.received_amount or transfer.amount)}"
     if transfer.received_amount is not None and transfer.received_amount != transfer.amount:
         text += f"\nDIQQAT: yuborilgan {_money(transfer.amount)}, kamomad {_money(transfer.amount - transfer.received_amount)}"
-    chats = set(_recipients([Role.DIRECTOR]))
+    chats = set(_recipients("approve"))
     if transfer.sent_by.telegram_id:
         chats.add(transfer.sent_by.telegram_id)
     for chat in chats:
@@ -85,7 +87,7 @@ def transfer_closed(transfer):
 @_later
 def expense_requested(req):
     text = f"Xarajat so'rovi: {req.branch}\nSumma: {_money(req.amount)}\nMaqsad: {req.purpose}\nSo'radi: {req.requested_by}"
-    for chat in _recipients([Role.DIRECTOR]):
+    for chat in _recipients("approve"):
         send(chat, text, [("Tasdiqlash", f"exp:{req.pk}:ok"), ("Rad etish", f"exp:{req.pk}:no")])
 
 
@@ -93,7 +95,7 @@ def expense_requested(req):
 def expense_decided(req):
     ok = req.status == "approved"
     text = f"Xarajat so'rovi {'TASDIQLANDI' if ok else 'rad etildi'}: {req.branch}, {_money(req.amount)}\n{req.purpose}"
-    chats = set(_recipients([Role.CENTRAL_CASHIER])) if ok else set()
+    chats = set(_recipients("central_cash")) if ok else set()
     if req.requested_by.telegram_id:
         chats.add(req.requested_by.telegram_id)
     for chat in chats:
@@ -104,7 +106,7 @@ def expense_decided(req):
 def bank_payment_pending(payment):
     text = (f"Bank to'lovi tasdiq kutmoqda: {payment.enrollment.student}, {payment.enrollment.group.number}-guruh\n"
             f"{payment.get_method_display()}: {_money(payment.amount)} ({payment.branch})\nBank ko'chirmasi bilan solishtiring.")
-    for chat in _recipients([Role.CENTRAL_CASHIER]):
+    for chat in _recipients("central_cash"):
         send(chat, text, [("Tasdiqlash", f"pay:{payment.pk}:ok"), ("Rad etish", f"pay:{payment.pk}:no")])
 
 
@@ -113,5 +115,5 @@ def refund_requested(refund):
     e = refund.enrollment
     text = (f"Pul qaytarish so'rovi: {e.student}, {e.group.number}-guruh\n"
             f"Summa: {_money(refund.requested_amount)} (to'lagan: {_money(e.paid)})\nSabab: {refund.reason}")
-    for chat in _recipients([Role.DIRECTOR]):
+    for chat in _recipients("approve"):
         send(chat, text, [("Tasdiqlash", f"ref:{refund.pk}:ok"), ("Rad etish", f"ref:{refund.pk}:no")])

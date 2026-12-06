@@ -31,7 +31,7 @@ class ImportTests(TestCase):
     def setUp(self):
         self.central = Branch.objects.create(name="Markaziy", is_central=True)
         self.b1 = Branch.objects.create(name="Filial 1")
-        self.admin = User.objects.create_user("acc", password="x", role=Role.ACCOUNTANT, branch=self.central)
+        self.admin = User.objects.create_user("acc", password="x", role=Role.default("accountant"), branch=self.central)
 
     def job(self, kind, rows):
         return run_import(ImportJob.objects.create(kind=kind, file=xlsx(kind, rows), created_by=self.admin))
@@ -82,7 +82,7 @@ class ImportTests(TestCase):
         self.assertEqual(j.status, ImportJob.Status.FAILED)
 
     def test_web_page_permissions(self):
-        cashier = User.objects.create_user("k", password="x", role=Role.BRANCH_CASHIER, branch=self.b1)
+        cashier = User.objects.create_user("k", password="x", role=Role.default("branch_cashier"), branch=self.b1)
         self.client.force_login(cashier)
         self.assertEqual(self.client.get(reverse("imports")).status_code, 403)
         self.client.force_login(self.admin)

@@ -41,14 +41,14 @@ Bu ikki xizmatga domen kerak emas.
 
 ## 4. Birinchi kirish
 
-web xizmatida **⋮ → Shell** (yoki `railway run`) orqali:
+Saytni oching: bazada hali hech kim bo'lmasa, **birinchi sozlash** sahifasi chiqadi. Bosh direktor hisobini
+shu yerda yaratasiz va to'g'ridan-to'g'ri **Sozlamalar** ga kirasiz:
 
-```
-python manage.py createsuperuser
-python manage.py shell -c "from apps.accounts.models import User, Role; User.objects.filter(is_superuser=True).update(role=Role.DIRECTOR)"
-```
+- **Foydalanuvchilar**: xodim qo'shish, rol va filial berish, parol o'rnatish.
+- **Rollar**: tayyor rollarni o'zgartirish yoki yangi rol qo'shish (huquqlarni belgilab).
+- Filiallar, toifalar, guruhlar, ustozlar, ish kunlari, bayramlar, xizmatchilar, Excel import.
 
-Keyin `https://DOMEN/admin/` da filiallar va xodimlar, `https://DOMEN/sozlamalar/import/` da Excel import.
+Har bir xodim kirgach o'z roliga mos oynani ko'radi (direktor: rahbar paneli; kassir: o'quvchilar).
 
 ## Zaxira nusxa
 

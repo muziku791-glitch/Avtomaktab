@@ -14,7 +14,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from apps.accounts.models import Branch, Role
+from apps.accounts.models import Branch
 from apps.students.models import Enrollment, GroupTransfer
 
 from . import notify
@@ -32,15 +32,13 @@ from .models import (
 
 # --- yordamchilar -----------------------------------------------------------
 
-def _require_role(user, *roles):
-    if user.is_superuser:
-        return
-    if user.role not in roles:
+def _require(user, capability: str):
+    if not user.can(capability):
         raise PermissionDenied("Bu amal uchun huquqingiz yo'q.")
 
 
 def _require_branch(user, branch: Branch):
-    if user.is_superuser or user.sees_all_branches:
+    if user.sees_all_branches:
         return
     if user.branch_id != branch.id:
         raise PermissionDenied("Bu boshqa filialga tegishli.")
@@ -84,7 +82,7 @@ def central_branch() -> Branch:
 @transaction.atomic
 def receive_payment(*, enrollment: Enrollment, amount, method: str, user, receipt_number="", comment="") -> Payment:
     """Kassir to'lov qabul qiladi. Naqd darhol tasdiqlanadi, qolganlari markaz tasdig'ini kutadi."""
-    _require_role(user, Role.BRANCH_CASHIER, Role.BRANCH_MANAGER, Role.CENTRAL_CASHIER)
+    _require(user, "payments")
     branch = user.branch or enrollment.group.branch
     _require_branch(user, enrollment.group.branch)
     amount = _positive(amount)
@@ -115,7 +113,7 @@ def receive_payment(*, enrollment: Enrollment, amount, method: str, user, receip
 @transaction.atomic
 def confirm_bank_payment(*, payment: Payment, user, approve=True, comment="") -> Payment:
     """Markaziy kassir karta/terminal/o'tkazma to'lovini bank ko'chirmasi bilan solishtirib tasdiqlaydi."""
-    _require_role(user, Role.CENTRAL_CASHIER)
+    _require(user, "central_cash")
     payment = Payment.objects.select_for_update().get(pk=payment.pk)
     if payment.status != Payment.Status.PENDING:
         raise ValidationError("To'lov allaqachon ko'rib chiqilgan.")
@@ -135,7 +133,7 @@ def confirm_bank_payment(*, payment: Payment, user, approve=True, comment="") ->
 
 @transaction.atomic
 def send_to_central(*, branch: Branch, amount, user, courier="", comment="") -> CashTransfer:
-    _require_role(user, Role.BRANCH_CASHIER, Role.BRANCH_MANAGER)
+    _require(user, "branch_cash")
     _require_branch(user, branch)
     amount = _positive(amount)
     source = get_account(branch, CashAccount.Kind.BRANCH_INCOME)
@@ -159,9 +157,9 @@ def accept_transfer(*, transfer: CashTransfer, user, received_amount=None, comme
     if transfer.status != CashTransfer.Status.IN_TRANSIT:
         raise ValidationError("O'tkazma allaqachon yopilgan.")
     if transfer.kind == CashTransfer.Kind.HANDOVER:
-        _require_role(user, Role.CENTRAL_CASHIER)
+        _require(user, "central_cash")
     else:
-        _require_role(user, Role.BRANCH_MANAGER, Role.BRANCH_CASHIER)
+        _require(user, "branch_cash")
         _require_branch(user, transfer.to_account.branch)
 
     received = transfer.amount if received_amount is None else Decimal(received_amount)
@@ -190,9 +188,9 @@ def reject_transfer(*, transfer: CashTransfer, user, comment="") -> CashTransfer
     if transfer.status != CashTransfer.Status.IN_TRANSIT:
         raise ValidationError("O'tkazma allaqachon yopilgan.")
     if transfer.kind == CashTransfer.Kind.HANDOVER:
-        _require_role(user, Role.CENTRAL_CASHIER)
+        _require(user, "central_cash")
     else:
-        _require_role(user, Role.BRANCH_MANAGER, Role.BRANCH_CASHIER)
+        _require(user, "branch_cash")
         _require_branch(user, transfer.to_account.branch)
     transfer.status = CashTransfer.Status.REJECTED
     transfer.comment = comment or transfer.comment
@@ -208,7 +206,7 @@ def reject_transfer(*, transfer: CashTransfer, user, comment="") -> CashTransfer
 
 @transaction.atomic
 def request_expense(*, branch: Branch, amount, purpose: str, user, category=None) -> ExpenseRequest:
-    _require_role(user, Role.BRANCH_MANAGER, Role.BRANCH_CASHIER)
+    _require(user, "branch_cash")
     _require_branch(user, branch)
     req = ExpenseRequest.objects.create(
         branch=branch, amount=_positive(amount), purpose=purpose, category=category, requested_by=user,
@@ -220,7 +218,7 @@ def request_expense(*, branch: Branch, amount, purpose: str, user, category=None
 @transaction.atomic
 def decide_expense(*, request: ExpenseRequest, user, approve: bool, comment="") -> ExpenseRequest:
     """Faqat bosh direktor. Summa chegarasi yo'q: har bir so'rov shu yerdan o'tadi."""
-    _require_role(user, Role.DIRECTOR)
+    _require(user, "approve")
     request = ExpenseRequest.objects.select_for_update().get(pk=request.pk)
     if request.status != ExpenseRequest.Status.PENDING:
         raise ValidationError("So'rov allaqachon ko'rib chiqilgan.")
@@ -236,7 +234,7 @@ def decide_expense(*, request: ExpenseRequest, user, approve: bool, comment="") 
 @transaction.atomic
 def fund_expense(*, request: ExpenseRequest, user, comment="") -> CashTransfer:
     """Markaziy kassir tasdiqlangan so'rov bo'yicha filialga pul chiqaradi."""
-    _require_role(user, Role.CENTRAL_CASHIER)
+    _require(user, "central_cash")
     request = ExpenseRequest.objects.select_for_update().get(pk=request.pk)
     if request.status != ExpenseRequest.Status.APPROVED:
         raise ValidationError("So'rov direktor tomonidan tasdiqlanmagan.")
@@ -261,10 +259,10 @@ def record_expense(*, account: CashAccount, amount, user, date, category=None, s
     if account.kind == CashAccount.Kind.BRANCH_INCOME:
         raise ValidationError("Filial kirim kassasidan xarajat qilib bo'lmaydi; pul markazga topshiriladi.")
     if account.kind == CashAccount.Kind.BRANCH_EXPENSE:
-        _require_role(user, Role.BRANCH_MANAGER, Role.BRANCH_CASHIER)
+        _require(user, "branch_cash")
         _require_branch(user, account.branch)
     else:
-        _require_role(user, Role.CENTRAL_CASHIER)
+        _require(user, "central_cash")
     amount = _positive(amount)
     if _locked_balance(account) < amount:
         raise ValidationError("Hisobda yetarli pul yo'q.")
@@ -281,7 +279,7 @@ def record_expense(*, account: CashAccount, amount, user, date, category=None, s
 @transaction.atomic
 def transfer_to_group(*, enrollment: Enrollment, new_group, user, price=None, discount=Decimal(0), date=None) -> Enrollment:
     """To'langan summa yangi shartnomaga o'tadi; kassalarda pul harakati yo'q."""
-    _require_role(user, Role.BRANCH_CASHIER, Role.BRANCH_MANAGER, Role.CENTRAL_CASHIER)
+    _require(user, "payments")
     _require_branch(user, enrollment.group.branch)
     enrollment = Enrollment.objects.select_for_update().get(pk=enrollment.pk)
     if enrollment.status != Enrollment.Status.ACTIVE:
@@ -301,7 +299,7 @@ def transfer_to_group(*, enrollment: Enrollment, new_group, user, price=None, di
 
 @transaction.atomic
 def request_refund(*, enrollment: Enrollment, amount, reason: str, user) -> Refund:
-    _require_role(user, Role.BRANCH_CASHIER, Role.BRANCH_MANAGER, Role.CENTRAL_CASHIER)
+    _require(user, "payments")
     _require_branch(user, enrollment.group.branch)
     amount = _positive(amount)
     if amount > enrollment.paid:
@@ -313,7 +311,7 @@ def request_refund(*, enrollment: Enrollment, amount, reason: str, user) -> Refu
 
 @transaction.atomic
 def decide_refund(*, refund: Refund, user, approve: bool, approved_amount=None) -> Refund:
-    _require_role(user, Role.DIRECTOR)
+    _require(user, "approve")
     refund = Refund.objects.select_for_update().get(pk=refund.pk)
     if refund.status != Refund.Status.PENDING:
         raise ValidationError("So'rov allaqachon ko'rib chiqilgan.")
@@ -329,7 +327,7 @@ def decide_refund(*, refund: Refund, user, approve: bool, approved_amount=None) 
 
 @transaction.atomic
 def pay_refund(*, refund: Refund, account: CashAccount, user) -> Refund:
-    _require_role(user, Role.CENTRAL_CASHIER)
+    _require(user, "central_cash")
     if account.kind not in (CashAccount.Kind.CENTRAL_CASH, CashAccount.Kind.CENTRAL_BANK):
         raise ValidationError("Pul faqat markaziy kassa yoki bankdan qaytariladi.")
     refund = Refund.objects.select_for_update().get(pk=refund.pk)

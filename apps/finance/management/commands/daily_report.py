@@ -10,7 +10,6 @@ from django.core.management.base import BaseCommand
 from django.db.models import Max, Sum
 from django.utils import timezone
 
-from apps.accounts.models import Role
 from apps.finance import notify
 from apps.finance.models import CashAccount, CashTransfer, Expense, Payment
 from apps.finance.reports import dashboard
@@ -62,7 +61,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, **opts):
         text = build_report()
-        chats = notify._recipients([Role.DIRECTOR])
+        chats = notify._recipients("reports")
         for chat in chats:
             notify.send(chat, text)
         self.stdout.write(text)

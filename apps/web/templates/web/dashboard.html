@@ -28,7 +28,7 @@
         <tr><td><a href="{% url 'students' %}?q={{ r.group }}">{{ r.group }}</a></td><td>{{ r.branch }}</td><td>{{ r.category }}</td><td>{{ r.start_date|date:"d.m.Y" }}</td>
           <td class="num">{{ r.students }}</td><td class="num mono">{{ r.contract_total|pul }}</td><td class="num mono">{{ r.paid|pul }}</td>
           <td class="num mono {% if r.debt > 0 %}danger{% endif %}">{{ r.debt|pul }}</td></tr>
-      {% empty %}<tr><td colspan="8" class="empty">Hali guruh yo'q. Guruhlarni Sozlamalar orqali yoki Excel import bilan qo'shing.</td></tr>
+      {% empty %}<tr><td colspan="8" class="empty">Hali guruh yo'q. Guruhlarni Sozlamalar → Guruhlar yoki Excel import orqali qo'shing.</td></tr>
       {% endfor %}
       </tbody>
     </table>
@@ -72,7 +72,7 @@
     </div>
 
     <div class="card">
-      <div class="title"><h2>Tashqi xizmatchilarga qarz</h2><a href="{% url 'admin:finance_supplier_changelist' %}">Hammasi</a></div>
+      <div class="title"><h2>Tashqi xizmatchilarga qarz</h2><a href="{% url 'settings-section' 'xizmatchilar' %}">Hammasi</a></div>
       {% for s in suppliers %}<div class="item"><span class="grow">{{ s.name }} <span class="muted">· {{ s.service }}</span></span><span class="mono">{{ s.debt|pul }}</span></div>
       {% empty %}<div class="empty">Qarz yo'q.</div>{% endfor %}
     </div>

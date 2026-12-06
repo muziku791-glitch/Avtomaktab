@@ -53,3 +53,11 @@ tr:last-child td{border-bottom:0}
 .filters input,.filters select{height:34px;border:1px solid #c9d3cd;border-radius:6px;padding:0 8px;font:inherit}
 .empty{padding:18px 14px;color:var(--muted)}
 .login{max-width:360px;margin:12vh auto;padding:28px}
+.form .help{color:var(--muted);font-size:11px}
+.form label.check{flex-direction:row;align-items:center;color:var(--text);font-size:14px}
+.form label.check input{height:auto;width:18px;height:18px;margin-right:8px;vertical-align:middle}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:18px;align-items:start}
+a.item.link{text-decoration:none;color:var(--text)}a.item.link:hover{background:#f5f8f6}
+.grid-ts td,.grid-ts th{padding:4px 6px;text-align:center;font-size:12px}
+.grid-ts td.name,.grid-ts th.name{text-align:left;white-space:nowrap}
+.ts-worked{background:#e3f3ea}.ts-day_off{background:#eef1ef;color:var(--muted)}.ts-sick{background:#fdf2dd}.ts-absent{background:#fdecea}.ts-vacation{background:#e7f1fb}

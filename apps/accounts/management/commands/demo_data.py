@@ -24,9 +24,9 @@ class Command(BaseCommand):
         central = Branch.objects.create(name="Markaziy ofis", is_central=True)
         branches = [Branch.objects.create(name=f"Filial {i}") for i in range(1, 5)]
         pw = "demo12345"
-        director = User.objects.create_user("direktor", password=pw, role=Role.DIRECTOR, branch=central, first_name="Bosh", last_name="Direktor", is_staff=True, is_superuser=True)
-        cc = User.objects.create_user("markaz", password=pw, role=Role.CENTRAL_CASHIER, branch=central, first_name="Markaziy", last_name="Kassir")
-        cashiers = [User.objects.create_user(f"kassir{i}", password=pw, role=Role.BRANCH_CASHIER, branch=b, first_name="Kassir", last_name=str(i)) for i, b in enumerate(branches, 1)]
+        director = User.objects.create_user("direktor", password=pw, role=Role.default("director"), branch=central, first_name="Bosh", last_name="Direktor", is_staff=True, is_superuser=True)
+        cc = User.objects.create_user("markaz", password=pw, role=Role.default("central_cashier"), branch=central, first_name="Markaziy", last_name="Kassir")
+        cashiers = [User.objects.create_user(f"kassir{i}", password=pw, role=Role.default("branch_cashier"), branch=b, first_name="Kassir", last_name=str(i)) for i, b in enumerate(branches, 1)]
         cats = {c: Category.objects.create(code=c, default_price=p) for c, p in [("A", 2_500_000), ("B", 4_000_000), ("BC", 5_500_000), ("C", 6_000_000)]}
         for name in ["Yoqilg'i", "Ehtiyot qismlar", "Mashina ta'miri", "Kommunal to'lovlar"]:
             ExpenseCategory.objects.create(name=name)

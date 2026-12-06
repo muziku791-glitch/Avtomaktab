@@ -1,0 +1,21 @@
+{% extends "web/base.html" %}
+{% load pul %}
+{% block title %}{{ sec.title }}{% endblock %}
+{% block content %}
+<div class="head">
+  <div><a href="{% url 'settings' %}" class="muted">Sozlamalar</a> / <h1 style="display:inline">{{ sec.title }}</h1>{% if sec.hint %}<div class="muted" style="margin-top:4px">{{ sec.hint }}</div>{% endif %}</div>
+  <a class="btn primary" href="{% url 'settings-add' slug %}">+ Qo'shish</a>
+</div>
+<section class="card scroll">
+  <table>
+    <thead><tr>{% for h in headers %}<th>{{ h }}</th>{% endfor %}<th></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>{% for value, is_money in r.cells %}<td class="{% if is_money %}num mono{% endif %}" style="{% if not is_money %}white-space:normal{% endif %}">{% if is_money %}{{ value|pul }}{% else %}{{ value }}{% endif %}</td>{% endfor %}
+        <td class="num"><a class="btn sm" href="{% url 'settings-edit' slug r.pk %}">Tahrirlash</a>
+          {% if sec.deletable %}<form method="post" action="{% url 'settings-delete' slug r.pk %}" style="display:inline">{% csrf_token %}<button class="btn sm danger" type="submit">O'chirish</button></form>{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="{{ headers|length|add:1 }}" class="empty">Hali yozuv yo'q. "Qo'shish" tugmasini bosing.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

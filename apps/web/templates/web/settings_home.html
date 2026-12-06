@@ -1,0 +1,17 @@
+{% extends "web/base.html" %}
+{% block title %}Sozlamalar{% endblock %}
+{% block content %}
+<div class="head"><h1>Sozlamalar</h1></div>
+<div class="tiles">
+{% for title, items in groups %}
+  <section class="card">
+    <div class="title"><h2>{{ title }}</h2></div>
+    {% for slug, sec in items %}
+    <a class="item link" href="{% if slug == '__import__' %}{% url 'imports' %}{% else %}{% url 'settings-section' slug %}{% endif %}">
+      <span class="grow"><b>{{ sec.title }}</b>{% if sec.hint %}<br><span class="muted">{{ sec.hint }}</span>{% endif %}</span><span aria-hidden="true">›</span>
+    </a>
+    {% endfor %}
+  </section>
+{% endfor %}
+</div>
+{% endblock %}

@@ -8,7 +8,6 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from apps.accounts.models import Role
 from apps.finance import services
 from apps.finance.models import (
     CashAccount, CashTransfer, ExpenseRequest, Payment, PaymentAttachment, Refund, Supplier,
@@ -26,6 +25,11 @@ def _back(request, default):
     if nxt and url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
         return redirect(nxt)
     return redirect(default)
+
+
+def _need_any(user, *caps):
+    if not any(user.can(c) for c in caps):
+        raise PermissionDenied
 
 
 def _scope(user):
@@ -50,9 +54,29 @@ def _run(request, fn, ok_message, /, **kwargs):
 
 # --- bosh sahifa ------------------------------------------------------------
 
+def home_url_name(user) -> str:
+    """Kirgandan keyin ochiladigan birinchi sahifa: huquqqa qarab."""
+    if user.can("reports"):
+        return "dashboard"
+    if user.can("payments"):
+        return "students"
+    if user.can("branch_cash") or user.can("central_cash"):
+        return "cash"
+    if user.can("staff"):
+        return "timesheet"
+    if user.can("settings"):
+        return "settings"
+    return "no-access"
+
+
 @login_required
 def dashboard(request):
     user = request.user
+    if not user.can("reports"):
+        target = home_url_name(user)
+        if target == "dashboard":
+            raise PermissionDenied
+        return redirect(target)
     data = dashboard_data(_scope(user))
     kinds = {k: 0 for k in CashAccount.Kind.values}
     for a in data["accounts"]:
@@ -65,9 +89,9 @@ def dashboard(request):
         "suppliers": [s for s in Supplier.objects.all() if s.debt][:8],
         "expense_requests": ExpenseRequest.objects.filter(status=ExpenseRequest.Status.PENDING).select_related("branch")[:10],
         "approved_refunds": Refund.objects.filter(status=Refund.Status.APPROVED).select_related("enrollment__student", "enrollment__group"),
-        "is_central_cashier": user.role == Role.CENTRAL_CASHIER or user.is_superuser,
+        "is_central_cashier": user.can("central_cash"),
         "refunds": Refund.objects.filter(status=Refund.Status.PENDING).select_related("enrollment__student", "enrollment__group")[:10],
-        "is_director": user.role == Role.DIRECTOR or user.is_superuser,
+        "is_director": user.can("approve"),
     }
     return render(request, "web/dashboard.html", ctx)
 
@@ -77,6 +101,7 @@ def dashboard(request):
 @login_required
 def students(request):
     user = request.user
+    _need_any(user, "payments", "reports")
     qs = Enrollment.objects.select_related("student", "group", "group__branch", "group__category").order_by("-date")
     if not user.sees_all_branches:
         qs = qs.filter(group__branch=user.branch)
@@ -96,6 +121,7 @@ def students(request):
 @login_required
 def enroll(request):
     user = request.user
+    _need_any(user, "payments")
     groups = _groups_for(user)
     form = EnrollForm(request.POST or None, request.FILES or None, groups=groups)
     if request.method == "POST" and form.is_valid():
@@ -128,6 +154,7 @@ def enroll(request):
 @login_required
 def enrollment(request, pk):
     user = request.user
+    _need_any(user, "payments", "reports")
     e = get_object_or_404(Enrollment.objects.select_related("student", "group__branch", "group__category"), pk=pk)
     if not user.sees_all_branches and e.group.branch_id != user.branch_id:
         raise PermissionDenied
@@ -175,13 +202,14 @@ def enrollment(request, pk):
 @login_required
 def cash(request):
     user = request.user
+    _need_any(user, "central_cash", "branch_cash", "reports")
     accounts = CashAccount.objects.select_related("branch").order_by("-branch__is_central", "branch__name", "kind")
     transfers = CashTransfer.objects.select_related("from_account__branch", "to_account__branch", "sent_by")
     pending_payments = Payment.objects.none()
     if not user.sees_all_branches:
         accounts = accounts.filter(branch=user.branch)
         transfers = transfers.filter(Q(from_account__branch=user.branch) | Q(to_account__branch=user.branch))
-    if user.role == Role.CENTRAL_CASHIER or user.is_superuser:
+    if user.can("central_cash"):
         pending_payments = Payment.objects.filter(status=Payment.Status.PENDING).select_related(
             "enrollment__student", "enrollment__group", "branch").prefetch_related("attachments")
 
@@ -197,7 +225,7 @@ def cash(request):
         "history": transfers.exclude(status=CashTransfer.Status.IN_TRANSIT)[:30],
         "pending_payments": pending_payments,
         "form": form,
-        "can_handover": user.role in (Role.BRANCH_CASHIER, Role.BRANCH_MANAGER),
+        "can_handover": user.can("branch_cash") and user.branch_id is not None,
     }
     return render(request, "web/cash.html", ctx)
 
@@ -230,10 +258,11 @@ def payment_action(request, pk):
 @login_required
 def expenses(request):
     user = request.user
+    _need_any(user, "central_cash", "branch_cash", "approve", "reports")
     requests_qs = ExpenseRequest.objects.select_related("branch", "category", "requested_by")
     if not user.sees_all_branches:
         requests_qs = requests_qs.filter(branch=user.branch)
-    is_branch = user.role in (Role.BRANCH_CASHIER, Role.BRANCH_MANAGER)
+    is_branch = user.can("branch_cash") and not user.can("central_cash")
     req_form = ExpenseRequestForm(request.POST or None, prefix="req")
     exp_form = ExpenseForm(prefix="exp")
 
@@ -258,9 +287,9 @@ def expenses(request):
         "requests": requests_qs[:50],
         "req_form": req_form, "exp_form": exp_form,
         "is_branch": is_branch,
-        "is_director": user.role == Role.DIRECTOR or user.is_superuser,
-        "is_central_cashier": user.role == Role.CENTRAL_CASHIER or user.is_superuser,
-        "can_spend": is_branch or user.role == Role.CENTRAL_CASHIER,
+        "is_director": user.can("approve"),
+        "is_central_cashier": user.can("central_cash"),
+        "can_spend": is_branch or user.can("central_cash"),
     }
     return render(request, "web/expenses.html", ctx)
 
@@ -295,7 +324,7 @@ def refund_action(request, pk):
 # --- Excel import -------------------------------------------------------------
 
 def _can_import(user):
-    return user.is_superuser or user.role in (Role.DIRECTOR, Role.ACCOUNTANT)
+    return user.can("import_data")
 
 
 @login_required
@@ -335,3 +364,66 @@ def import_template(request, kind):
     resp = HttpResponse(build_template(kind), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     resp["Content-Disposition"] = f'attachment; filename="shablon-{kind}.xlsx"'
     return resp
+
+
+# --- ustozlar tabeli va maosh ----------------------------------------------------
+
+@login_required
+def timesheet(request):
+    import calendar
+    from datetime import date as _date
+
+    from apps.staff.models import Employee, Payroll, Timesheet
+    from apps.staff.services import calculate_payroll
+
+    user = request.user
+    if not user.can("staff"):
+        raise PermissionDenied
+    try:
+        year, month = (int(x) for x in request.GET.get("oy", timezone.localdate().strftime("%Y-%m")).split("-"))
+        _date(year, month, 1)
+    except ValueError:
+        year, month = timezone.localdate().year, timezone.localdate().month
+    employees = Employee.objects.select_related("branch").order_by("branch__name", "full_name")
+    if not user.sees_all_branches:
+        employees = employees.filter(branch=user.branch)
+
+    if request.method == "POST":
+        if request.POST.get("action") == "payroll":
+            for emp in employees:
+                calculate_payroll(emp, year, month)
+            messages.success(request, "Maosh hisoblandi.")
+        else:
+            emp = get_object_or_404(employees, pk=request.POST.get("employee"))
+            day = _date.fromisoformat(request.POST.get("date"))
+            status = request.POST.get("status")
+            if status not in Timesheet.Status.values:
+                raise ValidationError("Holat noto'g'ri")
+            Timesheet.objects.update_or_create(employee=emp, date=day, defaults={
+                "status": status, "hours": 8 if status == Timesheet.Status.WORKED else 0, "auto": False})
+            messages.success(request, f"{emp}: {day:%d.%m} tabeli o'zgartirildi.")
+        return redirect(f"{request.path}?oy={year}-{month:02d}")
+
+    days = list(range(1, calendar.monthrange(year, month)[1] + 1))
+    marks = {(t.employee_id, t.date.day): t.status for t in Timesheet.objects.filter(employee__in=employees, date__year=year, date__month=month)}
+    short = {"worked": "+", "day_off": "·", "sick": "K", "absent": "X", "vacation": "T"}
+    rows = [{"emp": e, "cells": [(d, marks.get((e.pk, d), ""), short.get(marks.get((e.pk, d), ""), "")) for d in days],
+             "worked": sum(1 for d in days if marks.get((e.pk, d)) == "worked")} for e in employees]
+    prev_m = (year - 1, 12) if month == 1 else (year, month - 1)
+    next_m = (year + 1, 1) if month == 12 else (year, month + 1)
+    return render(request, "web/timesheet.html", {
+        "rows": rows, "days": days, "year": year, "month": month, "employees": employees,
+        "statuses": Timesheet.Status.choices,
+        "payrolls": Payroll.objects.filter(employee__in=employees, month=_date(year, month, 1)).select_related("employee"),
+        "prev": f"{prev_m[0]}-{prev_m[1]:02d}", "next": f"{next_m[0]}-{next_m[1]:02d}",
+        "today": timezone.localdate().isoformat(),
+    })
+
+
+@login_required
+def no_access(request):
+    return render(request, "web/no_access.html")
+
+
+def admin_redirect(request, rest=""):
+    return redirect("settings")
