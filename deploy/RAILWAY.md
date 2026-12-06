@@ -59,3 +59,9 @@ Postgres xizmatida **Backups** yoqing (Railway o'zi saqlaydi). Ilova ichidagi za
 
 GitHub'dagi `main` ga yangi kod tushishi bilan Railway uchala xizmatni o'zi qayta yig'adi.
 Baza migratsiyalari web ishga tushganda avtomatik bajariladi.
+
+### Shell'siz admin yaratish
+
+web xizmatining **Variables** bo'limiga `DJANGO_SUPERUSER_USERNAME` va `DJANGO_SUPERUSER_PASSWORD` qo'shing.
+Keyingi ishga tushishda shu login bosh direktor sifatida yaratiladi (bor bo'lsa o'zgarmaydi).
+Kirgandan keyin parol o'zgaruvchisini o'chirib qo'yish mumkin.
