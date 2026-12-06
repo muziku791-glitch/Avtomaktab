@@ -14,6 +14,9 @@ load_dotenv(BASE_DIR / ".env")
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-change-me")
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
 ALLOWED_HOSTS = [h for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if h]
+# Railway o'zi beradigan domen (masalan avtomaktab-production.up.railway.app)
+if os.environ.get("RAILWAY_PUBLIC_DOMAIN"):
+    ALLOWED_HOSTS.append(os.environ["RAILWAY_PUBLIC_DOMAIN"])
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -63,8 +66,24 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-# PostgreSQL ishlab chiqarishda; DATABASE_URL bo'lmasa lokal SQLite.
-if os.environ.get("POSTGRES_DB"):
+# Baza: DATABASE_URL (Railway) yoki POSTGRES_* (docker-compose); ikkalasi ham bo'lmasa lokal SQLite.
+if os.environ.get("DATABASE_URL"):
+    from urllib.parse import unquote, urlparse
+
+    _db = urlparse(os.environ["DATABASE_URL"])
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": _db.path.lstrip("/"),
+            "USER": unquote(_db.username or ""),
+            "PASSWORD": unquote(_db.password or ""),
+            "HOST": _db.hostname,
+            "PORT": str(_db.port or 5432),
+            "ATOMIC_REQUESTS": True,
+            "CONN_MAX_AGE": 60,
+        }
+    }
+elif os.environ.get("POSTGRES_DB"):
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
@@ -74,6 +93,7 @@ if os.environ.get("POSTGRES_DB"):
             "HOST": os.environ.get("POSTGRES_HOST", "localhost"),
             "PORT": os.environ.get("POSTGRES_PORT", "5432"),
             "ATOMIC_REQUESTS": True,
+            "CONN_MAX_AGE": 60,
         }
     }
 else:

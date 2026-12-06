@@ -17,7 +17,7 @@ services:
     env_file: .env
     depends_on:
       db: {condition: service_healthy}
-    command: sh -c "python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --timeout 60"
+    environment: {SERVICE_ROLE: web}
     volumes: [media:/app/media]
 
   bot:
@@ -25,7 +25,7 @@ services:
     restart: unless-stopped
     env_file: .env
     depends_on: [web]
-    command: python -m bot.main
+    environment: {SERVICE_ROLE: bot}
 
   # Kunlik vazifalar (Toshkent vaqti): tabel 00:05, direktorga hisobot 20:00, baza zaxirasi 03:00.
   cron:
@@ -33,7 +33,7 @@ services:
     restart: unless-stopped
     env_file: .env
     depends_on: [web]
-    command: python deploy/scheduler.py
+    environment: {SERVICE_ROLE: cron, BACKUP_DIR: /backups}
     volumes: [backups:/backups, media:/app/media]
 
   caddy:

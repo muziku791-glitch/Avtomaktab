@@ -1,6 +1,8 @@
 """Oddiy rejalashtiruvchi (alohida cron o'rnatmasdan): har 20 soniyada vaqtni tekshiradi.
 
-00:05 tabel · 20:00 direktorga kunlik hisobot · 03:00 PostgreSQL zaxira nusxasi (oxirgi 14 tasi saqlanadi)
+00:05 tabel · 20:00 direktorga kunlik hisobot
+03:00 PostgreSQL zaxira nusxasi, faqat BACKUP_DIR berilgan bo'lsa (oxirgi 14 tasi saqlanadi).
+Railway'da Postgres zaxirasini Railway'ning o'zi qiladi, shuning uchun u yerda BACKUP_DIR kerak emas.
 """
 
 import datetime as dt
@@ -19,17 +21,21 @@ KEEP = 14
 
 
 def backup():
-    os.makedirs("/backups", exist_ok=True)
-    name = f"/backups/avtomaktab-{dt.datetime.now(TZ):%Y%m%d-%H%M}.sql.gz"
+    folder = os.environ.get("BACKUP_DIR")
+    if not folder:
+        return
+    os.makedirs(folder, exist_ok=True)
+    name = f"{folder}/avtomaktab-{dt.datetime.now(TZ):%Y%m%d-%H%M}.sql.gz"
     env = dict(os.environ, PGPASSWORD=os.environ.get("POSTGRES_PASSWORD", ""))
+    if os.environ.get("DATABASE_URL"):
+        args = ["pg_dump", os.environ["DATABASE_URL"]]
+    else:
+        args = ["pg_dump", "-h", os.environ.get("POSTGRES_HOST", "db"), "-U", os.environ["POSTGRES_USER"], os.environ["POSTGRES_DB"]]
     with open(name, "wb") as out:
-        dump = subprocess.Popen(
-            ["pg_dump", "-h", os.environ.get("POSTGRES_HOST", "db"), "-U", os.environ["POSTGRES_USER"], os.environ["POSTGRES_DB"]],
-            stdout=subprocess.PIPE, env=env,
-        )
+        dump = subprocess.Popen(args, stdout=subprocess.PIPE, env=env)
         subprocess.run(["gzip", "-c"], stdin=dump.stdout, stdout=out, check=False)
         dump.wait()
-    files = sorted(glob.glob("/backups/avtomaktab-*.sql.gz"))
+    files = sorted(glob.glob(f"{folder}/avtomaktab-*.sql.gz"))
     for old in files[:-KEEP]:
         os.remove(old)
 

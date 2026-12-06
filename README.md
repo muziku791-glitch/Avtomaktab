@@ -41,7 +41,7 @@ python manage.py test           # pul qoidalari testlari
 
 Tabel har kuni yozilishi uchun cron: `python manage.py fill_timesheet`.
 
-Serverga joylash: [deploy/QOLLANMA.md](deploy/QOLLANMA.md) (bitta skript: `deploy/install.sh`; Postgres, web, bot, Caddy HTTPS, kunlik vazifalar va zaxira nusxa).
+Railway: [deploy/RAILWAY.md](deploy/RAILWAY.md). O'z server: [deploy/QOLLANMA.md](deploy/QOLLANMA.md) (bitta skript: `deploy/install.sh`; Postgres, web, bot, Caddy HTTPS, kunlik vazifalar va zaxira nusxa).
 
 ## Web oynalar (B dizayn)
 
