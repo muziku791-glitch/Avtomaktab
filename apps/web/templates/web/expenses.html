@@ -6,16 +6,16 @@
 <div class="row">
   <section class="card wide scroll">
     <div class="title"><h2>Xarajat so'rovlari</h2></div>
-    <table><thead><tr><th>Sana</th><th>Filial</th><th>Maqsad</th><th class="num">Summa</th><th>Holat</th><th></th></tr></thead>
+    <table><thead><tr><th>Sana</th><th>Filial</th><th>Maqsad</th><th class="num">Summa</th><th>Holat</th></tr></thead>
     <tbody>{% for r in requests %}
-      <tr><td>{{ r.requested_at|date:"d.m.Y" }}</td><td>{{ r.branch }}</td><td>{{ r.purpose }}{% if r.category %} <span class="muted">({{ r.category }})</span>{% endif %}</td>
+      <tr><td>{{ r.requested_at|date:"d.m.Y" }}</td><td>{{ r.branch }}</td><td class="wrap">{{ r.purpose }}{% if r.category %} <span class="muted">({{ r.category }})</span>{% endif %}</td>
         <td class="num mono">{{ r.amount|pul }}</td>
-        <td><span class="badge {% if r.status == 'funded' or r.status == 'approved' %}ok{% elif r.status == 'pending' %}wait{% else %}no{% endif %}">{{ r.get_status_display }}</span></td>
-        <td><form method="post" action="{% url 'expense-action' r.pk %}">{% csrf_token %}
+        <td><span class="badge {% if r.status == 'funded' or r.status == 'approved' %}ok{% elif r.status == 'pending' %}wait{% else %}no{% endif %}">{{ r.get_status_display }}</span>
+        {% if r.status == 'pending' and is_director or r.status == 'approved' and is_central_cashier %}<form method="post" action="{% url 'expense-action' r.pk %}" class="row-actions">{% csrf_token %}
           {% if r.status == 'pending' and is_director %}<button class="btn sm primary" name="action" value="approve">Tasdiqlash</button> <button class="btn sm danger" name="action" value="reject">Rad</button>{% endif %}
           {% if r.status == 'approved' and is_central_cashier %}<button class="btn sm primary" name="action" value="fund">Pul berish</button>{% endif %}
-        </form></td></tr>
-    {% empty %}<tr><td colspan="6" class="empty">So'rov yo'q.</td></tr>{% endfor %}</tbody></table>
+        </form>{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="5" class="empty">So'rov yo'q.</td></tr>{% endfor %}</tbody></table>
   </section>
   <section class="narrow">
     {% if is_branch %}
