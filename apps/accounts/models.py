@@ -110,3 +110,18 @@ class User(AbstractUser):
 
     def __str__(self):
         return self.get_full_name() or self.username
+
+
+class DemoDataset(models.Model):
+    """Test (namunaviy) ma'lumot yuklanganini belgilaydi.
+
+    Shu yozuv bor ekan, "test ma'lumotlarini o'chirish" ishlaydi. O'chirilgach yozuv ham yo'qoladi,
+    shuning uchun haqiqiy ma'lumot kiritila boshlagan bazani tasodifan tozalab bo'lmaydi.
+    """
+
+    loaded_at = models.DateTimeField(auto_now_add=True)
+    usernames = models.JSONField("Test loginlari", default=list)
+
+    class Meta:
+        verbose_name = "Test ma'lumotlari"
+        verbose_name_plural = "Test ma'lumotlari"

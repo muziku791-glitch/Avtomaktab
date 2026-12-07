@@ -32,6 +32,7 @@
     </div>
   </nav>
   <main>
+    {% if demo_mode %}<div class="demo-banner">Test rejimi: bu sinov uchun yuklangan ma'lumotlar.{% if can.settings %} Haqiqiy ishga o'tishdan oldin <a href="{% url 'demo-data' %}">Sozlamalar → Test ma'lumotlari</a> orqali o'chiring.{% endif %}</div>{% endif %}
     {% if messages %}<div class="msgs">{% for m in messages %}<div class="msg {{ m.tags }}">{{ m }}</div>{% endfor %}</div>{% endif %}
     {% block content %}{% endblock %}
   </main>

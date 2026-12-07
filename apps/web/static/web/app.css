@@ -61,3 +61,4 @@ a.item.link{text-decoration:none;color:var(--text)}a.item.link:hover{background:
 .grid-ts td,.grid-ts th{padding:4px 6px;text-align:center;font-size:12px}
 .grid-ts td.name,.grid-ts th.name{text-align:left;white-space:nowrap}
 .ts-worked{background:#e3f3ea}.ts-day_off{background:#eef1ef;color:var(--muted)}.ts-sick{background:#fdf2dd}.ts-absent{background:#fdecea}.ts-vacation{background:#e7f1fb}
+.demo-banner{padding:10px 14px;border-radius:6px;background:#fff6db;border:1px solid #f0d78c;color:#6b4e00}.demo-banner a{color:inherit;font-weight:600}

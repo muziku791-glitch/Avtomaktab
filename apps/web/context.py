@@ -1,4 +1,4 @@
-from apps.accounts.models import CAPABILITIES
+from apps.accounts.models import CAPABILITIES, DemoDataset
 from apps.finance.models import CashAccount
 
 
@@ -13,5 +13,6 @@ def sidebar(request):
     show_balances = can["reports"] or can["central_cash"] or can["branch_cash"]
     return {
         "can": can,
+        "demo_mode": DemoDataset.objects.exists(),
         "side_balances": [{"name": a.branch.name, "balance": a.balance} for a in accounts] if show_balances else [],
     }

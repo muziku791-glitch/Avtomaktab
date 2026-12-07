@@ -4,6 +4,7 @@ Token bo'lmasa (lokal yoki test) xabarlar faqat OUTBOX ro'yxatiga yoziladi.
 """
 
 import json
+from contextlib import contextmanager
 import logging
 import urllib.request
 
@@ -47,9 +48,25 @@ def _recipients(capability: str, branch=None):
     return list(qs.values_list("telegram_id", flat=True))
 
 
+_muted = False
+
+
+@contextmanager
+def muted():
+    """Ichidagi amallar Telegram xabari yubormaydi (masalan, test ma'lumotlarini yuklashda)."""
+    global _muted
+    old, _muted = _muted, True
+    try:
+        yield
+    finally:
+        _muted = old
+
+
 def _later(fn):
     """Tranzaksiya muvaffaqiyatli tugagandan keyin yuborish."""
     def wrapper(*args, **kwargs):
+        if _muted:
+            return
         transaction.on_commit(lambda: fn(*args, **kwargs))
     return wrapper
 

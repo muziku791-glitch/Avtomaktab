@@ -34,7 +34,8 @@ python -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env   # DJANGO_DEBUG=1 qiling; POSTGRES_DB bo'sh bo'lsa SQLite ishlatiladi
 python manage.py migrate
-python manage.py demo_data      # namunaviy 4 filial; loginlar: direktor, markaz, kassir1..4, parol demo12345
+python manage.py demo_data      # test ma'lumotlari (4 filial, ~220 o'quvchi, kassa harakatlari); parol demo12345
+python manage.py demo_data --clear   # test ma'lumotlarini to'liq o'chirish
 python manage.py runserver      # http://localhost:8000/  (sozlamalar: /admin/)
 python manage.py test           # pul qoidalari testlari
 ```

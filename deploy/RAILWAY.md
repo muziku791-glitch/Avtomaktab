@@ -50,6 +50,22 @@ shu yerda yaratasiz va to'g'ridan-to'g'ri **Sozlamalar** ga kirasiz:
 
 Har bir xodim kirgach o'z roliga mos oynani ko'radi (direktor: rahbar paneli; kassir: o'quvchilar).
 
+## Test ma'lumotlari (sinab ko'rish uchun)
+
+Shell kerak emas, hammasi saytning o'zida:
+
+1. Direktor bo'lib kiring → **Sozlamalar → Test ma'lumotlari** → **Test ma'lumotlarini yuklash**.
+   4 filial, 12 ustoz, ~19 guruh, ~220 o'quvchi (qisman to'lov va qarzlar bilan), oxirgi 3 oylik kassa harakatlari,
+   markazga topshirishlar, xarajat so'rovlari, xizmatchilarga qarzlar, tabel va maosh qo'shiladi.
+   Test loginlari: `markaz`, `buxgalter`, `kassir1`..`kassir4`, `menejer1` (bazada direktor bo'lmasa `direktor` ham), parol `demo12345`.
+   Yuqorida sariq "Test rejimi" yozuvi turadi.
+2. Sinab bo'lgach, o'sha sahifada `O'CHIRISH` deb yozib **Test ma'lumotlarini o'chirish** ni bosing.
+   Barcha ish ma'lumotlari va test loginlari o'chadi; sizning direktor hisobingiz, rollar va markaziy ofis qoladi.
+   Keyin haqiqiy filial, guruh va o'quvchilarni (yoki Excel import) kiritasiz.
+
+Himoya: yuklash faqat bo'sh bazada ishlaydi, o'chirish esa faqat test ma'lumotlari yuklangan bo'lsa.
+Shuning uchun haqiqiy ma'lumot kiritilgan bazani bu tugma bilan o'chirib bo'lmaydi.
+
 ## Zaxira nusxa
 
 Postgres xizmatida **Backups** yoqing (Railway o'zi saqlaydi). Ilova ichidagi zaxira faqat o'z serverda

@@ -22,6 +22,7 @@ urlpatterns = [
     path("tabel/", views.timesheet, name="timesheet"),
     path("sozlamalar/", sv.settings_home, name="settings"),
     path("sozlamalar/import/", views.imports, name="imports"),
+    path("sozlamalar/test-malumotlari/", sv.demo_data, name="demo-data"),
     path("sozlamalar/import/shablon/<str:kind>/", views.import_template, name="import-template"),
     path("sozlamalar/<slug:slug>/", sv.section_list, name="settings-section"),
     path("sozlamalar/<slug:slug>/yangi/", sv.section_edit, name="settings-add"),

@@ -7,7 +7,7 @@
   <section class="card">
     <div class="title"><h2>{{ title }}</h2></div>
     {% for slug, sec in items %}
-    <a class="item link" href="{% if slug == '__import__' %}{% url 'imports' %}{% else %}{% url 'settings-section' slug %}{% endif %}">
+    <a class="item link" href="{% if slug == '__import__' %}{% url 'imports' %}{% elif slug == '__demo__' %}{% url 'demo-data' %}{% else %}{% url 'settings-section' slug %}{% endif %}">
       <span class="grow"><b>{{ sec.title }}</b>{% if sec.hint %}<br><span class="muted">{{ sec.hint }}</span>{% endif %}</span><span aria-hidden="true">›</span>
     </a>
     {% endfor %}
