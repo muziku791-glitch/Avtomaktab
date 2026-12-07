@@ -231,6 +231,8 @@ def settings_home(request):
         items = [(s, SECTIONS[s]) for s in slugs if user.can(SECTIONS[s]["cap"]) or user.can("settings")]
         if items:
             groups.append((title, items))
+    if user.can("settings"):
+        groups.append(("Sinov", [("__demo__", {"title": "Test ma'lumotlari", "hint": "Sinab ko'rish uchun yuklash va keyin to'liq o'chirish"})]))
     if user.can("import_data"):
         groups.append(("Ma'lumot", [("__import__", {"title": "Excel'dan yuklash", "hint": "Guruhlar, o'quvchilar, qoldiqlar, qarzlar"})]))
     if not groups:
@@ -314,3 +316,41 @@ def first_run(request):
         messages.success(request, "Xush kelibsiz! Endi Sozlamalarda filiallar va xodimlarni qo'shing.")
         return redirect("settings")
     return render(request, "web/first_run.html", {"form": form})
+
+
+# --- test ma'lumotlari ----------------------------------------------------------
+
+CLEAR_WORD = "O'CHIRISH"
+
+
+@login_required
+def demo_data(request):
+    """Test ma'lumotlarini yuklash va to'liq o'chirish (faqat sozlamalar huquqi borlar)."""
+    from apps.accounts import demo
+
+    if not request.user.can("settings"):
+        raise PermissionDenied
+    if request.method == "POST":
+        action = request.POST.get("action")
+        try:
+            if action == "load":
+                info = demo.load()
+                messages.success(request, "Test ma'lumotlari yuklandi: " + ", ".join(f"{k}: {v}" for k, v in info.items() if k != "loginlar") + ".")
+            elif action == "clear":
+                if request.POST.get("confirm", "").strip().upper() != CLEAR_WORD:
+                    messages.error(request, f"O'chirish uchun maydonga {CLEAR_WORD} deb yozing.")
+                else:
+                    demo.clear()
+                    messages.success(request, "Test ma'lumotlari o'chirildi. Endi haqiqiy filiallar, guruhlar va o'quvchilarni kiritishingiz mumkin.")
+                    if not User.objects.filter(pk=request.user.pk).exists():
+                        return redirect("first-run")
+        except demo.DemoError as e:
+            messages.error(request, str(e))
+        return redirect("demo-data")
+    from apps.accounts.models import DemoDataset
+
+    marker = DemoDataset.objects.first()
+    return render(request, "web/demo_data.html", {
+        "marker": marker, "can_load": demo.can_load(), "password": demo.PASSWORD, "clear_word": CLEAR_WORD,
+        "is_demo_user": bool(marker and request.user.username in marker.usernames),
+    })
