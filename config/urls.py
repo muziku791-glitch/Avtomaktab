@@ -6,8 +6,8 @@ from django.urls import include, path, re_path
 from apps.finance import views as finance_views
 from apps.web import views as web_views
 
-admin.site.site_header = "Avtomaktab: texnik panel"
-admin.site.site_title = "Avtomaktab"
+admin.site.site_header = "Imkon avtomaktabi: texnik panel"
+admin.site.site_title = "Imkon avtomaktabi"
 
 urlpatterns = [
     # Kundalik ish va sozlamalar ilovaning o'zida (/sozlamalar/). Django admin faqat texnik xizmat uchun.
