@@ -11,7 +11,14 @@ def sidebar(request):
     if not user.sees_all_branches:
         accounts = accounts.filter(branch=user.branch)
     show_balances = can["reports"] or can["central_cash"] or can["branch_cash"]
+    extra = {}
+    if can.get("accounting"):
+        from apps.web.accounting import accounting_counts
+        c = accounting_counts()
+        extra = {"acc_badge": c["students"] + c["spends"] + c["requests"] + c["refunds"] + c["transfers"] + c["bank_payments"],
+                 "mygov_red": c["mygov_red"]}
     return {
+        **extra,
         "can": can,
         "demo_mode": DemoDataset.objects.exists(),
         "side_balances": [{"name": a.branch.name, "balance": a.balance} for a in accounts] if show_balances else [],

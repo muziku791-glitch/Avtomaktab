@@ -19,6 +19,7 @@ class WebFlowTests(TestCase):
         self.b2 = Branch.objects.create(name="Filial 2")
         mk = lambda u, role, br: User.objects.create_user(u, password="parol123", role=role, branch=br)  # noqa: E731
         self.director = mk("dir", Role.default("director"), self.central)
+        self.buh = mk("buh", Role.default("accountant"), self.central)
         self.cc = mk("cc", Role.default("central_cashier"), self.central)
         self.k1 = mk("k1", Role.default("branch_cashier"), self.b1)
         self.k2 = mk("k2", Role.default("branch_cashier"), self.b2)
@@ -32,16 +33,17 @@ class WebFlowTests(TestCase):
         matrix = {
             self.director: ("dashboard", "students", "cash", "expenses", "settings", "timesheet", "imports"),
             self.cc: ("dashboard", "students", "enroll", "cash", "expenses"),
-            self.k1: ("students", "enroll", "cash", "expenses"),
+            self.k1: ("branch-home", "students", "enroll", "cash", "cashbook", "expenses"),
+            self.buh: ("accounting", "review-queue", "mygov", "receivables", "cashbook", "dashboard", "students", "cash", "expenses"),
         }
         for u, names in matrix.items():
             self.login(u)
             for name in names:
                 self.assertEqual(self.client.get(reverse(name)).status_code, 200, (u, name))
         self.login(self.k1)
-        for name in ("settings", "timesheet", "imports"):
+        for name in ("settings", "timesheet", "imports", "accounting", "mygov", "review-queue"):
             self.assertEqual(self.client.get(reverse(name)).status_code, 403, name)
-        self.assertRedirects(self.client.get(reverse("dashboard")), reverse("students"))
+        self.assertRedirects(self.client.get(reverse("dashboard")), reverse("branch-home"))
 
     def test_login_required(self):
         r = self.client.get(reverse("dashboard"))
@@ -59,7 +61,7 @@ class WebFlowTests(TestCase):
         self.assertEqual(e.debt, Decimal(2_000_000))
         self.assertEqual(get_account(self.b1, CashAccount.Kind.BRANCH_INCOME).balance, Decimal(2_000_000))
 
-        self.client.post(reverse("cash"), {"amount": "2000000", "courier": "Akmal"})
+        self.client.post(reverse("cash"), {"action": "send", "snd-destination": "central", "snd-amount": "2000000", "snd-courier": "Akmal"})
         t = CashTransfer.objects.get()
         self.assertEqual(t.status, CashTransfer.Status.IN_TRANSIT)
 
@@ -70,7 +72,7 @@ class WebFlowTests(TestCase):
         self.login(self.k1)
         self.client.post(reverse("expenses"), {"action": "request", "req-amount": "300000", "req-purpose": "Yoqilg'i"})
         req = ExpenseRequest.objects.get()
-        self.login(self.director)
+        self.login(self.buh)
         self.client.post(reverse("expense-action", args=[req.pk]), {"action": "approve"})
         self.login(self.cc)
         self.client.post(reverse("expense-action", args=[req.pk]), {"action": "fund"})
@@ -102,9 +104,69 @@ class WebFlowTests(TestCase):
 
     def test_next_redirect_is_not_open(self):
         req = ExpenseRequest.objects.create(branch=self.b1, amount=100, purpose="x", requested_by=self.k1)
-        self.login(self.director)
+        self.login(self.buh)
         r = self.client.post(reverse("expense-action", args=[req.pk]), {"action": "approve", "next": "https://evil.example/"})
         self.assertEqual(r["Location"], reverse("expenses"))
+
+
+    def test_manager_list_has_no_debts_and_accountant_review(self):
+        self.login(self.k1)
+        self.client.post(reverse("enroll"), {"last_name": "Aliyev", "first_name": "Vali", "group": self.g101.pk,
+                                             "first_payment": "1000000", "method": "cash", "discount": "0"})
+        e = Enrollment.objects.get()
+        page = self.client.get(reverse("students")).content.decode()
+        self.assertIn("Aliyev", page)
+        self.assertNotIn("Qarz</th>", page)
+        self.login(self.buh)
+        self.assertIn("Qarz</th>", self.client.get(reverse("students")).content.decode())
+        self.assertContains(self.client.get(reverse("review-queue")), "Aliyev")
+        self.client.post(reverse("review-action", args=[e.pk]), {"decision": "rejected", "comment": "JSHSHIR yo'q"})
+        e.refresh_from_db()
+        self.assertEqual(e.review_status, "rejected")
+        self.login(self.k1)
+        self.assertContains(self.client.get(reverse("branch-home")), "JSHSHIR yo&#x27;q")
+        self.client.post(reverse("enrollment", args=[e.pk]), {"action": "docs", "doc-last_name": "Aliyev", "doc-first_name": "Vali",
+                                                              "doc-pinfl": "12345678901234", "doc-passport": "AA1234567",
+                                                              "doc-birth_date": "2000-01-01", "doc-contract_number": "15"})
+        e.refresh_from_db()
+        self.assertEqual(e.review_status, "pending")
+        self.assertEqual(e.student.pinfl, "12345678901234")
+
+    def test_cashbook_filters_and_exports(self):
+        self.login(self.k1)
+        self.client.post(reverse("enroll"), {"last_name": "Aliyev", "first_name": "Vali", "group": self.g101.pk,
+                                             "first_payment": "1500000", "method": "cash", "discount": "0"})
+        r = self.client.get(reverse("cashbook"))
+        self.assertContains(r, "Aliyev")
+        self.assertEqual(r.context["book"].total_in, Decimal(1_500_000))
+        x = self.client.get(reverse("cashbook") + "?format=xlsx")
+        self.assertEqual(x["Content-Type"], "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        p = self.client.get(reverse("cashbook") + "?format=pdf")
+        self.assertTrue(p.content.startswith(b"%PDF"))
+        other = get_account(self.b2, CashAccount.Kind.BRANCH_INCOME)
+        r = self.client.get(reverse("cashbook") + f"?account={other.pk}")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.context["form"].errors)  # boshqa filial kassasi tanlanmaydi
+
+    def test_collection_and_deposit_through_web(self):
+        bank = CashAccount.objects.create(branch=self.central, kind=CashAccount.Kind.CENTRAL_BANK, name="Asosiy", account_number="2020 8000")
+        self.login(self.k1)
+        self.client.post(reverse("enroll"), {"last_name": "A", "first_name": "B", "group": self.g101.pk,
+                                             "first_payment": "2000000", "method": "cash", "discount": "0"})
+        self.client.post(reverse("cash"), {"action": "send", "snd-destination": f"bank:{bank.pk}", "snd-amount": "1500000"})
+        t = CashTransfer.objects.get(kind=CashTransfer.Kind.COLLECTION)
+        self.login(self.buh)
+        self.client.post(reverse("transfer-action", args=[t.pk]), {"action": "accept"})
+        self.assertEqual(bank.balance, Decimal(1_500_000))
+        self.login(self.k1)
+        self.client.post(reverse("cash"), {"action": "send", "snd-destination": "central", "snd-amount": "500000"})
+        self.login(self.cc)
+        self.client.post(reverse("transfer-action", args=[CashTransfer.objects.get(kind="handover").pk]), {"action": "accept"})
+        self.client.post(reverse("cash"), {"action": "deposit", "dep-branch": self.b1.pk, "dep-amount": "400000", "dep-comment": "Dekabr"})
+        dep = CashTransfer.objects.get(kind=CashTransfer.Kind.DEPOSIT)
+        self.login(self.k1)
+        self.client.post(reverse("transfer-action", args=[dep.pk]), {"action": "accept", "next": reverse("branch-home")})
+        self.assertEqual(get_account(self.b1, CashAccount.Kind.BRANCH_EXPENSE).balance, Decimal(400_000))
 
 
 class SettingsTests(TestCase):

@@ -31,7 +31,8 @@ class Branch(models.Model):
 CAPABILITIES = [
     ("all_branches", "Barcha filiallarni ko'radi"),
     ("reports", "Rahbar paneli va hisobotlarni ko'radi"),
-    ("approve", "Xarajat va pul qaytarishni tasdiqlaydi"),
+    ("approve", "Xarajatlar, pul so'rovlari va pul qaytarishni tasdiqlaydi"),
+    ("accounting", "Bosh buxgalter oynasi: yangi o'quvchilarni tasdiqlash, MyGov, kelgan pulni tasdiqlash, tashqi haq-qarz"),
     ("central_cash", "Markaziy kassa: pul qabul qilish, bank to'lovlarini tasdiqlash, xarajat puli berish"),
     ("payments", "O'quvchi qabul qilish va to'lov olish"),
     ("branch_cash", "Filial kassasi: markazga topshirish, xarajat so'rash va sarfni yozish"),
@@ -42,9 +43,9 @@ CAPABILITIES = [
 
 # Tizim o'rnatilganda yaratiladigan rollar. Keyin sozlamalarda o'zgartirish va yangisini qo'shish mumkin.
 DEFAULT_ROLES = {
-    "director": ("Bosh direktor", ["all_branches", "reports", "approve", "staff", "import_data", "settings"]),
+    "director": ("Bosh direktor", ["all_branches", "reports", "staff", "import_data", "settings"]),
     "central_cashier": ("Markaziy kassir", ["all_branches", "reports", "central_cash", "payments"]),
-    "accountant": ("Buxgalter", ["all_branches", "reports", "staff", "import_data"]),
+    "accountant": ("Bosh buxgalter", ["all_branches", "reports", "approve", "accounting", "staff", "import_data"]),
     "branch_manager": ("Filial menejeri", ["payments", "branch_cash"]),
     "branch_cashier": ("Filial kassiri", ["payments", "branch_cash"]),
     "teacher": ("Ustoz / instruktor", []),
@@ -57,12 +58,13 @@ class Role(models.Model):
     can_all_branches = models.BooleanField(CAPABILITIES[0][1], default=False)
     can_reports = models.BooleanField(CAPABILITIES[1][1], default=False)
     can_approve = models.BooleanField(CAPABILITIES[2][1], default=False)
-    can_central_cash = models.BooleanField(CAPABILITIES[3][1], default=False)
-    can_payments = models.BooleanField(CAPABILITIES[4][1], default=False)
-    can_branch_cash = models.BooleanField(CAPABILITIES[5][1], default=False)
-    can_staff = models.BooleanField(CAPABILITIES[6][1], default=False)
-    can_import_data = models.BooleanField(CAPABILITIES[7][1], default=False)
-    can_settings = models.BooleanField(CAPABILITIES[8][1], default=False)
+    can_accounting = models.BooleanField(CAPABILITIES[3][1], default=False)
+    can_central_cash = models.BooleanField(CAPABILITIES[4][1], default=False)
+    can_payments = models.BooleanField(CAPABILITIES[5][1], default=False)
+    can_branch_cash = models.BooleanField(CAPABILITIES[6][1], default=False)
+    can_staff = models.BooleanField(CAPABILITIES[7][1], default=False)
+    can_import_data = models.BooleanField(CAPABILITIES[8][1], default=False)
+    can_settings = models.BooleanField(CAPABILITIES[9][1], default=False)
 
     class Meta:
         verbose_name = "Rol"

@@ -1,7 +1,8 @@
 # Avtomaktab boshqaruv tizimi
 
 Ko'p filialli avtomaktab uchun web dastur va Telegram bot: o'quvchilar va guruhlar, shartnoma va qisman to'lovlar,
-filial kassalari, markaziy kassaga topshirish, direktor tasdig'i bilan xarajat puli, tashqi xizmatchilarga qarz,
+filial kassalari (savdo va xarajat), markaziy kassaga topshirish va inkassatsiya, bosh buxgalter tasdig'i bilan xarajatlar,
+yangi o'quvchilar hujjat tekshiruvi, MyGov PDF solishtirish, kassa daftari (Excel/PDF), tashqi haq-qarz va franshizasiz avtomaktablar,
 ustozlar tabeli va maoshi.
 
 Reja hujjati: https://claude.ai/artifact/59PMVEiaKrPvvfzNAPjh4W
@@ -11,9 +12,17 @@ Reja hujjati: https://claude.ai/artifact/59PMVEiaKrPvvfzNAPjh4W
 - Har bir pul harakati `LedgerEntry` (pul jurnali) orqali yoziladi; kassa qoldig'i faqat jurnaldan hisoblanadi.
 - Naqd to'lov filialning **kirim kassasiga** tushadi. Karta, terminal va bank o'tkazmasi **markaziy bank hisobiga**
   yoziladi, markaziy kassir tasdiqlagach o'quvchi qarzi kamayadi.
-- Filial kirim kassasidan xarajat qilib bo'lmaydi: pul faqat markazga topshiriladi.
-- Har bir o'tkazma qabul qiluvchi "Qabul qildim" bosmaguncha "yo'lda" holatida turadi.
-- Har bir xarajat so'rovi va pul qaytarish bosh direktor tasdig'idan o'tadi (summa chegarasi yo'q).
+- Filialda ikki kassa: **savdo (kirim)** va **xarajat**. Savdo kassasidan xarajat qilib bo'lmaydi: pul markaziy kassaga
+  yoki inkassatsiya bilan tanlangan bank hisobiga yuboriladi (bank hisoblari: Sozlamalar → Bank hisoblari).
+- Xarajat kassasiga markaz oylik pul yuboradi; ortgan pulni filial markazga qaytarishi mumkin.
+- Har bir o'tkazma qabul qiluvchi "Qabul qildim" bosmaguncha "yo'lda" holatida turadi. Naqdni markaziy kassir yoki
+  bosh buxgalter, inkassatsiyani faqat bosh buxgalter qabul qiladi.
+- Har bir xarajat, pul so'rovi va pul qaytarish **bosh buxgalter** tasdig'idan o'tadi (summa chegarasi yo'q).
+  Yozilgan xarajat puli kassadan faqat tasdiqdan keyin yechiladi; tasdiq kutayotgan summa "band" hisoblanadi.
+- Yangi o'quvchi hujjatlari (pasport, JSHSHIR, tug'ilgan sana, shartnoma, to'lov) bosh buxgalter tekshiruvidan o'tadi:
+  tasdiqlash, kutishga qo'yish yoki rad etish (izoh bilan); menejer tuzatib qayta yuboradi.
+- MyGov PDF'i JSHSHIR bo'yicha solishtiriladi (`apps/students/mygov.py`): mos kelganlarning ismi MyGov bo'yicha
+  to'g'rilanadi, bizda topilmaganlar qizil ro'yxatda turadi.
 - Guruhga o'tkazishda to'langan summa yangi shartnomaga o'tadi, kassalarda pul harakatlanmaydi.
 
 ## Tuzilma
@@ -53,7 +62,12 @@ Railway: [deploy/RAILWAY.md](deploy/RAILWAY.md). O'z server: [deploy/QOLLANMA.md
 | `/oquvchilar/yangi/` | O'quvchi qabul qilish va birinchi to'lov |
 | `/shartnoma/<id>/` | To'lov qabul qilish, boshqa guruhga o'tkazish, pul qaytarish so'rovi |
 | `/kassalar/` | Kassalar, markazga topshirish, "Qabul qildim", bank to'lovlarini tasdiqlash |
-| `/xarajatlar/` | Xarajat so'rovi, direktor tasdig'i, pul berish, sarfni yozish |
+| `/xarajatlar/` | Xarajat yozish, buxgalter tasdig'i, qo'shimcha pul so'rovi |
+| `/buxgalter/` | Bosh buxgalter oynasi: tasdiqlar, yangi o'quvchilar tekshiruvi |
+| `/filial/` | Filial menejeri oynasi: ikki kassa qoldig'i, yo'ldagi pul, qaytarilgan o'quvchilar |
+| `/kassa-daftari/` | Kassa daftari: sana va xarajat turi filtri, Excel, PDF, chop etish |
+| `/mygov/` | MyGov PDF yuklash, MyGov'ga yuklanganlar, bizda topilmaganlar |
+| `/haq-qarz/` | Tashqi haq-qarz: xizmatchilar turlari bo'yicha, tashqi avtomaktablar, guruhlar qarzi |
 | `/sozlamalar/import/` | Excel shablonlari va boshlang'ich ma'lumotni yuklash (direktor, buxgalter) |
 
 ## Excel import

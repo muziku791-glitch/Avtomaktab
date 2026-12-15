@@ -10,13 +10,14 @@ from django.views.decorators.http import require_POST
 
 from apps.finance import services
 from apps.finance.models import (
-    CashAccount, CashTransfer, ExpenseRequest, Payment, PaymentAttachment, Refund, Supplier,
+    CashAccount, CashTransfer, Expense, ExpenseRequest, Payment, PaymentAttachment, Refund, Supplier,
 )
 from apps.finance.reports import dashboard as dashboard_data
 from apps.students.models import Enrollment, Group, Student
 
 from .forms import (
-    EnrollForm, ExpenseForm, ExpenseRequestForm, GroupTransferForm, HandoverForm, PaymentForm, RefundForm,
+    DepositForm, EnrollForm, ExpenseForm, ExpenseRequestForm, GroupTransferForm, PaymentForm, RefundForm, ReturnForm,
+    SendMoneyForm, StudentDocsForm,
 )
 
 
@@ -56,8 +57,12 @@ def _run(request, fn, ok_message, /, **kwargs):
 
 def home_url_name(user) -> str:
     """Kirgandan keyin ochiladigan birinchi sahifa: huquqqa qarab."""
+    if user.can("accounting"):
+        return "accounting"
     if user.can("reports"):
         return "dashboard"
+    if user.can("branch_cash") and user.branch_id:
+        return "branch-home"
     if user.can("payments"):
         return "students"
     if user.can("branch_cash") or user.can("central_cash"):
@@ -88,10 +93,11 @@ def dashboard(request):
         "group_debts": data["group_debts"][:15],
         "suppliers": [s for s in Supplier.objects.all() if s.debt][:8],
         "expense_requests": ExpenseRequest.objects.filter(status=ExpenseRequest.Status.PENDING).select_related("branch")[:10],
+        "pending_spends": Expense.objects.filter(status=Expense.Status.PENDING).select_related("account__branch", "category")[:10],
         "approved_refunds": Refund.objects.filter(status=Refund.Status.APPROVED).select_related("enrollment__student", "enrollment__group"),
         "is_central_cashier": user.can("central_cash"),
         "refunds": Refund.objects.filter(status=Refund.Status.PENDING).select_related("enrollment__student", "enrollment__group")[:10],
-        "is_director": user.can("approve"),
+        "is_approver": user.can("approve"),
     }
     return render(request, "web/dashboard.html", ctx)
 
@@ -112,10 +118,18 @@ def students(request):
     status = request.GET.get("status", "active")
     if status:
         qs = qs.filter(status=status)
-    rows = list(qs[:200])
-    if request.GET.get("debt"):
+    group = request.GET.get("group", "").strip()
+    if group.isdigit():
+        qs = qs.filter(group_id=int(group))
+    # Filial menejeri faol o'quvchilar ro'yxatini qarzlarsiz ko'radi; qarzlar rahbar va buxgalterda.
+    show_debt = user.can("reports") or user.can("accounting")
+    rows = list(qs[:300])
+    if show_debt and request.GET.get("debt"):
         rows = [e for e in rows if e.debt > 0]
-    return render(request, "web/students.html", {"rows": rows, "q": q, "status": status, "statuses": Enrollment.Status.choices})
+    return render(request, "web/students.html", {
+        "rows": rows, "q": q, "status": status, "statuses": Enrollment.Status.choices, "show_debt": show_debt,
+        "group": Group.objects.filter(pk=int(group)).select_related("branch").first() if group.isdigit() else None,
+    })
 
 
 @login_required
@@ -135,7 +149,7 @@ def enroll(request):
                     phone=d["phone"], pinfl=d["pinfl"], passport=d["passport"], birth_date=d["birth_date"],
                 )
                 enrollment = Enrollment.objects.create(
-                    student=student, group=d["group"], contract_number=d["contract_number"],
+                    student=student, group=d["group"], contract_number=d["contract_number"], contract_file=d["contract_file"] or "",
                     price=d["price"] if d["price"] is not None else d["group"].price,
                     discount=d["discount"] or 0, date=timezone.localdate(), created_by=user,
                 )
@@ -146,7 +160,7 @@ def enroll(request):
         except (ValidationError, PermissionDenied) as exc:
             messages.error(request, "; ".join(getattr(exc, "messages", [str(exc)])))
         else:
-            messages.success(request, f"{student} {enrollment.group.number}-guruhga qabul qilindi.")
+            messages.success(request, f"{student} {enrollment.group.number}-guruhga qabul qilindi. Hujjatlarni bosh buxgalter tekshiradi.")
             return redirect("enrollment", pk=enrollment.pk)
     return render(request, "web/enroll.html", {"form": form})
 
@@ -161,10 +175,29 @@ def enrollment(request, pk):
     pay_form = PaymentForm(prefix="pay")
     transfer_form = GroupTransferForm(prefix="trf", groups=_groups_for(user).exclude(pk=e.group_id))
     refund_form = RefundForm(prefix="ref")
+    st = e.student
+    docs_form = StudentDocsForm(prefix="doc", initial={
+        "last_name": st.last_name, "first_name": st.first_name, "middle_name": st.middle_name, "pinfl": st.pinfl,
+        "passport": st.passport, "birth_date": st.birth_date, "contract_number": e.contract_number})
+    can_fix = user.can("payments") and e.review_status != Enrollment.Review.APPROVED
 
     if request.method == "POST":
         action = request.POST.get("action")
-        if action == "pay":
+        if action == "docs" and can_fix:
+            docs_form = StudentDocsForm(request.POST, request.FILES, prefix="doc")
+            if docs_form.is_valid():
+                d = docs_form.cleaned_data
+                for f in ("last_name", "first_name", "middle_name", "pinfl", "passport", "birth_date"):
+                    setattr(st, f, d[f])
+                st.save()
+                e.contract_number = d["contract_number"]
+                if d["contract_file"]:
+                    e.contract_file = d["contract_file"]
+                e.save(update_fields=["contract_number", "contract_file"])
+                services.resubmit_enrollment(enrollment=e, user=user)
+                messages.success(request, "Ma'lumotlar saqlandi va qayta buxgalter tekshiruviga yuborildi.")
+                return redirect("enrollment", pk=e.pk)
+        elif action == "pay":
             pay_form = PaymentForm(request.POST, request.FILES, prefix="pay")
             if pay_form.is_valid():
                 d = pay_form.cleaned_data
@@ -184,7 +217,7 @@ def enrollment(request, pk):
         elif action == "refund":
             refund_form = RefundForm(request.POST, prefix="ref")
             if refund_form.is_valid():
-                if _run(request, services.request_refund, "Pul qaytarish so'rovi direktorga yuborildi.", enrollment=e,
+                if _run(request, services.request_refund, "Pul qaytarish so'rovi bosh buxgalterga yuborildi.", enrollment=e,
                         amount=refund_form.cleaned_data["amount"], reason=refund_form.cleaned_data["reason"], user=user):
                     return redirect("enrollment", pk=e.pk)
 
@@ -193,6 +226,8 @@ def enrollment(request, pk):
         "payments": e.payments.select_related("created_by").prefetch_related("attachments"),
         "refunds": e.refunds.all(),
         "pay_form": pay_form, "transfer_form": transfer_form, "refund_form": refund_form,
+        "docs_form": docs_form, "can_fix": can_fix,
+        "show_debt": user.can("reports") or user.can("accounting") or user.can("payments"),
     }
     return render(request, "web/enrollment.html", ctx)
 
@@ -202,30 +237,62 @@ def enrollment(request, pk):
 @login_required
 def cash(request):
     user = request.user
-    _need_any(user, "central_cash", "branch_cash", "reports")
-    accounts = CashAccount.objects.select_related("branch").order_by("-branch__is_central", "branch__name", "kind")
+    _need_any(user, "central_cash", "branch_cash", "reports", "accounting")
+    accounts = CashAccount.objects.select_related("branch").order_by("-branch__is_central", "branch__name", "kind", "id")
     transfers = CashTransfer.objects.select_related("from_account__branch", "to_account__branch", "sent_by")
     pending_payments = Payment.objects.none()
     if not user.sees_all_branches:
         accounts = accounts.filter(branch=user.branch)
         transfers = transfers.filter(Q(from_account__branch=user.branch) | Q(to_account__branch=user.branch))
-    if user.can("central_cash"):
+    if user.can("central_cash") or user.can("accounting"):
         pending_payments = Payment.objects.filter(status=Payment.Status.PENDING).select_related(
             "enrollment__student", "enrollment__group", "branch").prefetch_related("attachments")
 
-    form = HandoverForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
-        if _run(request, services.send_to_central, "Pul markazga yuborildi. Markaziy kassir qabul qilishini kuting.",
-                branch=user.branch, amount=form.cleaned_data["amount"], courier=form.cleaned_data["courier"], user=user):
-            return redirect("cash")
+    is_branch = user.can("branch_cash") and user.branch_id is not None and not user.branch.is_central
+    send_form = SendMoneyForm(prefix="snd")
+    return_form = ReturnForm(prefix="ret")
+    deposit_form = DepositForm(prefix="dep")
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if action == "send" and is_branch:
+            send_form = SendMoneyForm(request.POST, prefix="snd")
+            if send_form.is_valid():
+                d = send_form.cleaned_data
+                if d["destination"] == "central":
+                    ok = _run(request, services.send_to_central, "Pul markazga yuborildi. Qabul qilinishini kuting.",
+                              branch=user.branch, amount=d["amount"], courier=d["courier"], user=user)
+                else:
+                    bank = get_object_or_404(CashAccount, pk=int(d["destination"].split(":")[1]), kind=CashAccount.Kind.CENTRAL_BANK)
+                    ok = _run(request, services.send_to_bank, "Inkassatsiya yozildi. Buxgalter bankda ko'rgach tasdiqlaydi.",
+                              branch=user.branch, amount=d["amount"], bank_account=bank, courier=d["courier"], user=user)
+                if ok:
+                    return redirect("cash")
+        elif action == "return" and is_branch:
+            return_form = ReturnForm(request.POST, prefix="ret")
+            if return_form.is_valid():
+                d = return_form.cleaned_data
+                if _run(request, services.return_leftover, "Qoldiq markazga yuborildi. Qabul qilinishini kuting.",
+                        branch=user.branch, amount=d["amount"], courier=d["courier"], comment=d["comment"], user=user):
+                    return redirect("cash")
+        elif action == "deposit" and user.can("central_cash"):
+            deposit_form = DepositForm(request.POST, prefix="dep")
+            if deposit_form.is_valid():
+                d = deposit_form.cleaned_data
+                if _run(request, services.send_deposit, "Xarajat puli filialga yuborildi. Filial qabul qilishini kuting.",
+                        branch=d["branch"], amount=d["amount"], comment=d["comment"], user=user):
+                    return redirect("cash")
 
+    in_transit = list(transfers.filter(status=CashTransfer.Status.IN_TRANSIT))
+    for t in in_transit:
+        t.can_receive = services.can_receive(user, t)
     ctx = {
         "accounts": accounts,
-        "in_transit": transfers.filter(status=CashTransfer.Status.IN_TRANSIT),
+        "in_transit": in_transit,
         "history": transfers.exclude(status=CashTransfer.Status.IN_TRANSIT)[:30],
         "pending_payments": pending_payments,
-        "form": form,
-        "can_handover": user.can("branch_cash") and user.branch_id is not None,
+        "send_form": send_form, "return_form": return_form, "deposit_form": deposit_form,
+        "is_branch": is_branch,
+        "can_deposit": user.can("central_cash"),
     }
     return render(request, "web/cash.html", ctx)
 
@@ -258,38 +325,50 @@ def payment_action(request, pk):
 @login_required
 def expenses(request):
     user = request.user
-    _need_any(user, "central_cash", "branch_cash", "approve", "reports")
+    _need_any(user, "central_cash", "branch_cash", "approve", "reports", "accounting")
     requests_qs = ExpenseRequest.objects.select_related("branch", "category", "requested_by")
+    spends = Expense.objects.select_related("account__branch", "category", "supplier", "created_by", "decided_by").order_by("-id")
     if not user.sees_all_branches:
         requests_qs = requests_qs.filter(branch=user.branch)
-    is_branch = user.can("branch_cash") and not user.can("central_cash")
-    req_form = ExpenseRequestForm(request.POST or None, prefix="req")
+        spends = spends.filter(account__branch=user.branch)
+    is_branch = user.can("branch_cash") and not user.can("central_cash") and user.branch_id is not None
+    can_spend_central = user.can("central_cash") or user.can("accounting")
+    req_form = ExpenseRequestForm(prefix="req")
     exp_form = ExpenseForm(prefix="exp")
 
     if request.method == "POST":
-        if request.POST.get("action") == "request" and req_form.is_valid():
-            d = req_form.cleaned_data
-            if _run(request, services.request_expense, "So'rov direktorga yuborildi.", branch=user.branch,
-                    amount=d["amount"], purpose=d["purpose"], category=d["category"], user=user):
-                return redirect("expenses")
-        elif request.POST.get("action") == "spend":
+        if request.POST.get("action") == "request" and is_branch:
+            req_form = ExpenseRequestForm(request.POST, prefix="req")
+            if req_form.is_valid():
+                d = req_form.cleaned_data
+                if _run(request, services.request_expense, "So'rov bosh buxgalterga yuborildi.", branch=user.branch,
+                        amount=d["amount"], purpose=d["purpose"], category=d["category"], user=user):
+                    return redirect("expenses")
+        elif request.POST.get("action") == "spend" and (is_branch or can_spend_central):
             exp_form = ExpenseForm(request.POST, request.FILES, prefix="exp")
             if exp_form.is_valid():
                 d = exp_form.cleaned_data
                 kind = CashAccount.Kind.BRANCH_EXPENSE if is_branch else CashAccount.Kind.CENTRAL_CASH
                 branch = user.branch if is_branch else services.central_branch()
-                if _run(request, services.record_expense, "Xarajat yozildi.", account=services.get_account(branch, kind),
+                if _run(request, services.record_expense, "Xarajat yozildi. Bosh buxgalter tasdiqlagach kassadan yechiladi.",
+                        account=services.get_account(branch, kind),
                         amount=d["amount"], user=user, date=timezone.localdate(), category=d["category"],
                         supplier=d["supplier"], comment=d["comment"], receipt=d["receipt"]):
                     return redirect("expenses")
 
+    balance = None
+    if is_branch:
+        acc = services.get_account(user.branch, CashAccount.Kind.BRANCH_EXPENSE)
+        balance = {"balance": acc.balance, "available": services.available_balance(acc), "pending": services.pending_expenses_total(acc)}
     ctx = {
         "requests": requests_qs[:50],
+        "pending_spends": spends.filter(status=Expense.Status.PENDING),
+        "spends": spends.exclude(status=Expense.Status.PENDING)[:50],
         "req_form": req_form, "exp_form": exp_form,
-        "is_branch": is_branch,
-        "is_director": user.can("approve"),
+        "is_branch": is_branch, "balance": balance,
+        "is_approver": user.can("approve"),
         "is_central_cashier": user.can("central_cash"),
-        "can_spend": is_branch or user.can("central_cash"),
+        "can_spend": is_branch or can_spend_central,
     }
     return render(request, "web/expenses.html", ctx)
 
@@ -304,6 +383,16 @@ def expense_action(request, pk):
              request=r, user=request.user, approve=action == "approve", comment=request.POST.get("comment", ""))
     elif action == "fund":
         _run(request, services.fund_expense, "Pul filialga yuborildi. Filial qabul qilishini kuting.", request=r, user=request.user)
+    return _back(request, "expenses")
+
+
+@login_required
+@require_POST
+def spend_action(request, pk):
+    e = get_object_or_404(Expense, pk=pk)
+    approve = request.POST.get("action") == "approve"
+    _run(request, services.decide_spend, "Xarajat tasdiqlandi, kassadan yechildi." if approve else "Xarajat rad etildi.",
+         expense=e, user=request.user, approve=approve, comment=request.POST.get("comment", ""))
     return _back(request, "expenses")
 
 

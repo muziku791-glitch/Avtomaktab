@@ -19,7 +19,7 @@ def group_debts(branch=None):
         total = sum((e.total_due for e in enrollments), Decimal(0))
         debt = sum((e.debt for e in enrollments), Decimal(0))
         rows.append({
-            "group": g.number, "branch": g.branch.name, "category": g.category.code,
+            "group": g.number, "group_id": g.pk, "branch": g.branch.name, "category": g.category.code,
             "start_date": g.start_date, "students": len(enrollments),
             "contract_total": total, "paid": total - debt, "debt": debt,
         })

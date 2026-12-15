@@ -1,0 +1,56 @@
+{% extends "web/base.html" %}
+{% load pul %}
+{% block title %}MyGov{% endblock %}
+{% block content %}
+<div class="head"><h1>MyGov</h1></div>
+<div class="row">
+  <section class="wide">
+    <div class="card">
+      <div class="title">
+        <div class="tabs">
+          <a href="?tab=uploaded" class="{% if tab == 'uploaded' %}on{% endif %}">MyGov'ga yuklanganlar ({{ counts.uploaded }})</a>
+          <a href="?tab=waiting" class="{% if tab == 'waiting' %}on{% endif %}">Hali yuklanmaganlar ({{ counts.waiting }})</a>
+          <a href="?tab=red" class="{% if tab == 'red' %}on{% endif %}" {% if counts.red %}style="color:#c0392b"{% endif %}>Bizda topilmaganlar ({{ counts.red }})</a>
+        </div>
+        {% if tab != 'red' %}<form method="get" class="filters" style="margin-left:auto"><input type="hidden" name="tab" value="{{ tab }}"><input name="q" value="{{ q }}" placeholder="Familiya, JSHSHIR yoki sinf"><button class="btn sm">Izlash</button></form>{% endif %}
+      </div>
+      <div class="scroll">
+      {% if tab == 'uploaded' %}
+        <table><thead><tr><th>O'quvchi</th><th>JSHSHIR</th><th>Sinf raqami</th><th>Toifa</th><th>Instruktor</th><th>Tugash sanasi</th><th>Filial / maktab</th></tr></thead>
+        <tbody>{% for e in uploaded %}<tr><td><a href="{% url 'enrollment' e.pk %}">{{ e.student }}</a></td><td class="mono">{{ e.student.pinfl }}</td><td>{{ e.mygov_class_number|default:"—" }}</td>
+          <td>{{ e.mygov_category|default:e.group.category }}</td><td>{{ e.mygov_instructor|default:"—" }}</td><td>{{ e.mygov_end_date|date:"d.m.Y"|default:"—" }}</td><td>{{ e.group.branch }}</td></tr>{% endfor %}
+          {% for x in ext_uploaded %}<tr><td>{{ x }}</td><td class="mono">{{ x.pinfl }}</td><td>{{ x.mygov_class_number|default:"—" }}</td><td>{{ x.category }}</td>
+          <td>{{ x.mygov_instructor|default:"—" }}</td><td>{{ x.mygov_end_date|date:"d.m.Y"|default:"—" }}</td><td><a href="{% url 'school-detail' x.school_id %}">{{ x.school }}</a> <span class="badge">tashqi</span></td></tr>{% endfor %}
+          {% if not uploaded and not ext_uploaded %}<tr><td colspan="7" class="empty">Hali hech kim yo'q. MyGov PDF'ini yuklang.</td></tr>{% endif %}</tbody></table>
+      {% elif tab == 'waiting' %}
+        <div class="note warn" style="margin:12px">Buxgalter tasdiqlagan, lekin hali MyGov ro'yxatida chiqmagan faol o'quvchilar.</div>
+        <table><thead><tr><th>O'quvchi</th><th>JSHSHIR</th><th>Guruh</th><th>Filial</th><th>Qabul sanasi</th></tr></thead>
+        <tbody>{% for e in waiting %}<tr><td><a href="{% url 'enrollment' e.pk %}">{{ e.student }}</a></td><td class="mono">{{ e.student.pinfl|default:"—" }}</td><td>{{ e.group.number }}</td><td>{{ e.group.branch }}</td><td>{{ e.date|date:"d.m.Y" }}</td></tr>
+        {% empty %}<tr><td colspan="5" class="empty">Hammasi MyGov'da.</td></tr>{% endfor %}</tbody></table>
+      {% else %}
+        <div class="note red" style="margin:12px"><b>Diqqat.</b> Bu odamlar MyGov'da bizning avtomaktab nomidan turibdi, lekin bizning bazada yo'q. Ularni MyGov'dan o'chirib bo'lmaydi: kim va qaysi filial orqali kiritilganini aniqlang. Bu ro'yxatdan olib tashlash faqat tekshiruv tugagach, sababini yozib qilinadi.</div>
+        <table><thead><tr><th>F.I.Sh (MyGov)</th><th>JSHSHIR</th><th>Sinf</th><th>Toifa</th><th>Instruktor</th><th>Yuklangan</th><th></th></tr></thead>
+        <tbody>{% for r in red %}<tr class="red"><td><b>{{ r.full_name }}</b></td><td class="mono">{{ r.pinfl }}</td><td>{{ r.class_number|default:"—" }}</td><td>{{ r.category|default:"—" }}</td><td>{{ r.instructor|default:"—" }}</td><td>{{ r.upload.uploaded_at|date:"d.m.Y" }}</td>
+          <td><form method="post" action="{% url 'mygov-dismiss' r.pk %}" class="row-actions" onsubmit="return confirm('Bu odam MyGov\'da qoladi: u yerdan o\'chirib bo\'lmaydi. Sababini aniqladingizmi? Ro\'yxatdan olib tashlansinmi?')">{% csrf_token %}
+            <input name="reason" placeholder="Sabab: kim, nima uchun" required>
+            <button class="btn sm danger">Olib tashlash</button></form></td></tr>
+        {% empty %}<tr><td colspan="7" class="empty">Hammasi bizning bazada bor.</td></tr>{% endfor %}</tbody></table>
+      {% endif %}
+      </div>
+    </div>
+  </section>
+  <section class="narrow">
+    <form method="post" enctype="multipart/form-data" class="card">{% csrf_token %}
+      <div class="title"><h2>MyGov PDF'ini yuklash</h2></div>
+      <div class="body"><div class="form" style="grid-template-columns:1fr">{% include "web/_form.html" %}</div>
+      <p class="muted">Fayldagi har bir odam JSHSHIR bo'yicha bizdagi o'quvchi bilan solishtiriladi. Avval natijani ko'rasiz, keyin «Qo'llash» bosasiz.</p>
+      <button class="btn primary">Yuklash va solishtirish</button></div>
+    </form>
+    <div class="card">
+      <div class="title"><h2>Oxirgi yuklamalar</h2></div>
+      {% for u in uploads %}<a class="item link" href="{% url 'mygov-preview' u.pk %}"><span class="grow">{{ u.uploaded_at|date:"d.m.Y H:i" }} <span class="muted">· {{ u.uploaded_by }}</span></span>{% if u.applied %}<span class="badge ok">qo'llangan</span>{% else %}<span class="badge wait">ko'rib chiqing</span>{% endif %}</a>
+      {% empty %}<div class="empty">Hali yuklanmagan.</div>{% endfor %}
+    </div>
+  </section>
+</div>
+{% endblock %}

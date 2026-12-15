@@ -2,34 +2,68 @@
 {% load pul %}
 {% block title %}Xarajatlar{% endblock %}
 {% block content %}
-<div class="head"><h1>Xarajatlar</h1></div>
+<div class="head"><h1>Xarajatlar</h1>{% if is_branch or is_central_cashier or is_approver %}<a class="btn" href="{% url 'cashbook' %}">Kassa daftari</a>{% endif %}</div>
+{% if balance %}
+<div class="card kpis">
+  <div><div class="k">Xarajat kassasida</div><div class="v">{{ balance.balance|pul }}</div></div>
+  <div><div class="k">Tasdiq kutayotgan xarajatlar</div><div class="v warn">{{ balance.pending|pul }}</div></div>
+  <div><div class="k">Ishlatish mumkin</div><div class="v">{{ balance.available|pul }}</div></div>
+</div>
+{% endif %}
 <div class="row">
-  <section class="card wide scroll">
-    <div class="title"><h2>Xarajat so'rovlari</h2></div>
-    <table><thead><tr><th>Sana</th><th>Filial</th><th>Maqsad</th><th class="num">Summa</th><th>Holat</th><th></th></tr></thead>
-    <tbody>{% for r in requests %}
-      <tr><td>{{ r.requested_at|date:"d.m.Y" }}</td><td>{{ r.branch }}</td><td>{{ r.purpose }}{% if r.category %} <span class="muted">({{ r.category }})</span>{% endif %}</td>
-        <td class="num mono">{{ r.amount|pul }}</td>
-        <td><span class="badge {% if r.status == 'funded' or r.status == 'approved' %}ok{% elif r.status == 'pending' %}wait{% else %}no{% endif %}">{{ r.get_status_display }}</span></td>
-        <td><form method="post" action="{% url 'expense-action' r.pk %}">{% csrf_token %}
-          {% if r.status == 'pending' and is_director %}<button class="btn sm primary" name="action" value="approve">Tasdiqlash</button> <button class="btn sm danger" name="action" value="reject">Rad</button>{% endif %}
-          {% if r.status == 'approved' and is_central_cashier %}<button class="btn sm primary" name="action" value="fund">Pul berish</button>{% endif %}
-        </form></td></tr>
-    {% empty %}<tr><td colspan="6" class="empty">So'rov yo'q.</td></tr>{% endfor %}</tbody></table>
+  <section class="wide" style="display:flex;flex-direction:column;gap:18px">
+    <div class="card scroll">
+      <div class="title"><h2>Tasdiq kutayotgan xarajatlar</h2>{% if not is_approver %}<span class="muted">Bosh buxgalter tasdiqlagach kassadan yechiladi</span>{% endif %}</div>
+      <table><thead><tr><th>Sana</th><th>Kassa</th><th>Turi / izoh</th><th class="num">Summa</th><th>Yozdi</th></tr></thead>
+      <tbody>{% for x in pending_spends %}
+        <tr><td>{{ x.date|date:"d.m.Y" }}</td><td>{{ x.account.branch }}</td>
+          <td class="wrap">{% if x.category %}<b>{{ x.category }}</b> {% endif %}{{ x.comment }}{% if x.supplier %} <span class="muted">· {{ x.supplier }}</span>{% endif %}{% if x.receipt %} · <a href="{{ x.receipt.url }}">chek</a>{% endif %}
+            {% if is_approver %}<form method="post" action="{% url 'spend-action' x.pk %}" class="row-actions">{% csrf_token %}
+              <input name="comment" placeholder="Izoh (ixtiyoriy)">
+              <button class="btn sm primary" name="action" value="approve">Tasdiqlash</button>
+              <button class="btn sm danger" name="action" value="reject">Rad etish</button></form>{% endif %}</td>
+          <td class="num mono">{{ x.amount|pul }}</td><td>{{ x.created_by }}</td></tr>
+      {% empty %}<tr><td colspan="5" class="empty">Tasdiq kutayotgan xarajat yo'q.</td></tr>{% endfor %}</tbody></table>
+    </div>
+
+    <div class="card scroll">
+      <div class="title"><h2>Qo'shimcha pul so'rovlari</h2></div>
+      <table><thead><tr><th>Sana</th><th>Filial</th><th>Maqsad</th><th class="num">Summa</th><th>Holat</th></tr></thead>
+      <tbody>{% for r in requests %}
+        <tr><td>{{ r.requested_at|date:"d.m.Y" }}</td><td>{{ r.branch }}</td><td class="wrap">{{ r.purpose }}{% if r.category %} <span class="muted">({{ r.category }})</span>{% endif %}</td>
+          <td class="num mono">{{ r.amount|pul }}</td>
+          <td><span class="badge {% if r.status == 'funded' or r.status == 'approved' %}ok{% elif r.status == 'pending' %}wait{% else %}no{% endif %}">{{ r.get_status_display }}</span>
+          {% if r.status == 'pending' and is_approver or r.status == 'approved' and is_central_cashier %}<form method="post" action="{% url 'expense-action' r.pk %}" class="row-actions">{% csrf_token %}
+            {% if r.status == 'pending' and is_approver %}<button class="btn sm primary" name="action" value="approve">Tasdiqlash</button> <button class="btn sm danger" name="action" value="reject">Rad</button>{% endif %}
+            {% if r.status == 'approved' and is_central_cashier %}<button class="btn sm primary" name="action" value="fund">Pul berish</button>{% endif %}
+          </form>{% endif %}</td></tr>
+      {% empty %}<tr><td colspan="5" class="empty">So'rov yo'q.</td></tr>{% endfor %}</tbody></table>
+    </div>
+
+    <div class="card scroll">
+      <div class="title"><h2>Ko'rib chiqilgan xarajatlar</h2></div>
+      <table><thead><tr><th>Sana</th><th>Kassa</th><th>Turi / izoh</th><th class="num">Summa</th><th>Holat</th></tr></thead>
+      <tbody>{% for x in spends %}
+        <tr><td>{{ x.date|date:"d.m.Y" }}</td><td>{{ x.account.branch }}</td>
+          <td class="wrap">{% if x.category %}<b>{{ x.category }}</b> {% endif %}{{ x.comment }}{% if x.supplier %} <span class="muted">· {{ x.supplier }}</span>{% endif %}{% if x.decision_comment %}<br><span class="muted">Buxgalter: {{ x.decision_comment }}</span>{% endif %}</td>
+          <td class="num mono">{{ x.amount|pul }}</td>
+          <td><span class="badge {% if x.status == 'approved' %}ok{% else %}no{% endif %}">{{ x.get_status_display }}</span></td></tr>
+      {% empty %}<tr><td colspan="5" class="empty">Hali yo'q.</td></tr>{% endfor %}</tbody></table>
+    </div>
   </section>
   <section class="narrow">
-    {% if is_branch %}
-    <form method="post" class="card">{% csrf_token %}<input type="hidden" name="action" value="request">
-      <div class="title"><h2>Pul so'rash</h2></div>
-      <div class="body"><div class="form" style="grid-template-columns:1fr">{% include "web/_form.html" with form=req_form %}</div>
-      <p class="muted">Har bir so'rov bosh direktor tasdig'idan o'tadi.</p><button class="btn primary">Yuborish</button></div>
-    </form>
-    {% endif %}
     {% if can_spend %}
     <form method="post" enctype="multipart/form-data" class="card">{% csrf_token %}<input type="hidden" name="action" value="spend">
-      <div class="title"><h2>Sarflangan pulni yozish</h2></div>
+      <div class="title"><h2>Xarajat yozish</h2></div>
       <div class="body"><div class="form" style="grid-template-columns:1fr">{% include "web/_form.html" with form=exp_form %}</div>
-      <p class="muted">{% if is_branch %}Filial xarajat hisobidan yechiladi (o'quvchi to'lovlari kassasidan emas).{% else %}Markaziy kassadan yechiladi.{% endif %}</p><button class="btn primary">Yozish</button></div>
+      <p class="muted">{% if is_branch %}Filial xarajat kassasidan{% else %}Markaziy kassadan{% endif %} bosh buxgalter tasdiqlagach yechiladi. Savdo (o'quvchi to'lovlari) kassasidan xarajat qilinmaydi.</p><button class="btn primary">Yozish</button></div>
+    </form>
+    {% endif %}
+    {% if is_branch %}
+    <form method="post" class="card">{% csrf_token %}<input type="hidden" name="action" value="request">
+      <div class="title"><h2>Qo'shimcha pul so'rash</h2></div>
+      <div class="body"><div class="form" style="grid-template-columns:1fr">{% include "web/_form.html" with form=req_form %}</div>
+      <p class="muted">Oylik puldan tashqari pul kerak bo'lsa. So'rov bosh buxgalter tasdig'idan o'tadi.</p><button class="btn">Yuborish</button></div>
     </form>
     {% endif %}
   </section>

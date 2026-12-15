@@ -2,6 +2,7 @@ from django.contrib.auth import views as auth_views
 from django.urls import path
 
 from . import settings_views as sv
+from . import accounting as acc
 from . import views
 
 urlpatterns = [
@@ -18,6 +19,17 @@ urlpatterns = [
     path("tolov/<int:pk>/", views.payment_action, name="payment-action"),
     path("xarajatlar/", views.expenses, name="expenses"),
     path("xarajat-sorovi/<int:pk>/", views.expense_action, name="expense-action"),
+    path("xarajat/<int:pk>/", views.spend_action, name="spend-action"),
+    path("filial/", acc.branch_home, name="branch-home"),
+    path("kassa-daftari/", acc.cashbook_view, name="cashbook"),
+    path("buxgalter/", acc.accounting_home, name="accounting"),
+    path("buxgalter/oquvchilar/", acc.review_queue, name="review-queue"),
+    path("buxgalter/oquvchi/<int:pk>/", acc.review_action, name="review-action"),
+    path("mygov/", acc.mygov_page, name="mygov"),
+    path("mygov/<int:pk>/", acc.mygov_preview, name="mygov-preview"),
+    path("mygov/qator/<int:pk>/olib-tashlash/", acc.mygov_dismiss, name="mygov-dismiss"),
+    path("haq-qarz/", acc.receivables, name="receivables"),
+    path("tashqi-maktab/<int:pk>/", acc.school_detail, name="school-detail"),
     path("qaytarish/<int:pk>/", views.refund_action, name="refund-action"),
     path("tabel/", views.timesheet, name="timesheet"),
     path("sozlamalar/", sv.settings_home, name="settings"),

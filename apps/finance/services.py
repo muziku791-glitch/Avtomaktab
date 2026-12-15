@@ -4,18 +4,22 @@ Qoidalar:
 - Har bir pul harakati LedgerEntry orqali yoziladi; qoldiq qo'lda o'zgarmaydi.
 - Filial kirim kassasidan faqat markazga topshirish mumkin (xarajat yo'q).
 - Naqd to'lov filial kassasiga; karta/terminal/o'tkazma markaziy bank hisobiga, markaz tasdig'idan keyin.
-- Har bir xarajat so'rovi va pul qaytarish bosh direktor tasdig'idan o'tadi.
-- O'tkazma qabul qiluvchi "Qabul qildim" bosmaguncha "yo'lda" turadi.
+- Filial savdo (kirim) pulini markaziy kassaga yoki inkassatsiya bilan tanlangan bank hisobiga yuboradi;
+  bosh buxgalter (naqdni markaziy kassir ham) qabul qilmaguncha pul "yo'lda" turadi.
+- Xarajat kassasiga markaz oylik pul yuboradi, filial qabul qiladi; ortgan pulni markazga qaytarish mumkin.
+- Har bir xarajat, pul so'rovi va pul qaytarish bosh buxgalter tasdig'idan o'tadi (summa chegarasi yo'q).
+  Xarajat puli hisobdan faqat tasdiqdan keyin yechiladi.
 """
 
 from decimal import Decimal
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import Sum
 from django.utils import timezone
 
 from apps.accounts.models import Branch
-from apps.students.models import Enrollment, GroupTransfer
+from apps.students.models import Enrollment, ExternalSchool, GroupTransfer
 
 from . import notify
 from .models import (
@@ -23,6 +27,7 @@ from .models import (
     CashTransfer,
     Expense,
     ExpenseRequest,
+    ExternalSchoolPayment,
     LedgerEntry,
     Payment,
     PaymentMethod,
@@ -32,8 +37,9 @@ from .models import (
 
 # --- yordamchilar -----------------------------------------------------------
 
-def _require(user, capability: str):
-    if not user.can(capability):
+def _require(user, *capabilities: str):
+    """Sanab o'tilgan huquqlardan kamida bittasi bo'lishi kerak."""
+    if not any(user.can(c) for c in capabilities):
         raise PermissionDenied("Bu amal uchun huquqingiz yo'q.")
 
 
@@ -69,8 +75,25 @@ def _locked_balance(account: CashAccount) -> Decimal:
 
 
 def get_account(branch: Branch, kind: str) -> CashAccount:
+    if kind == CashAccount.Kind.CENTRAL_BANK:
+        # Bir nechta bank hisobi bo'lishi mumkin: birinchisi asosiy hisob.
+        account = CashAccount.objects.filter(branch=branch, kind=kind).order_by("id").first()
+        return account or CashAccount.objects.create(branch=branch, kind=kind)
     account, _ = CashAccount.objects.get_or_create(branch=branch, kind=kind)
     return account
+
+
+def bank_accounts():
+    return CashAccount.objects.filter(kind=CashAccount.Kind.CENTRAL_BANK).order_by("id")
+
+
+def pending_expenses_total(account: CashAccount) -> Decimal:
+    return Expense.objects.filter(account=account, status=Expense.Status.PENDING).aggregate(s=Sum("amount"))["s"] or Decimal(0)
+
+
+def available_balance(account: CashAccount) -> Decimal:
+    """Qoldiqdan tasdiq kutayotgan xarajatlar ayirilgan summa: shuncha pulni ishlatish mumkin."""
+    return Decimal(account.balance) - pending_expenses_total(account)
 
 
 def central_branch() -> Branch:
@@ -112,8 +135,8 @@ def receive_payment(*, enrollment: Enrollment, amount, method: str, user, receip
 
 @transaction.atomic
 def confirm_bank_payment(*, payment: Payment, user, approve=True, comment="") -> Payment:
-    """Markaziy kassir karta/terminal/o'tkazma to'lovini bank ko'chirmasi bilan solishtirib tasdiqlaydi."""
-    _require(user, "central_cash")
+    """Markaziy kassir yoki bosh buxgalter karta/terminal/o'tkazma to'lovini bank ko'chirmasi bilan solishtirib tasdiqlaydi."""
+    _require(user, "central_cash", "accounting")
     payment = Payment.objects.select_for_update().get(pk=payment.pk)
     if payment.status != Payment.Status.PENDING:
         raise ValidationError("To'lov allaqachon ko'rib chiqilgan.")
@@ -150,17 +173,93 @@ def send_to_central(*, branch: Branch, amount, user, courier="", comment="") -> 
     return transfer
 
 
+def _require_receiver(user, transfer: CashTransfer):
+    """Kim qabul qiladi: naqd markazga — markaziy kassir yoki buxgalter; bankka — buxgalter; filialga — filial."""
+    K = CashTransfer.Kind
+    if transfer.kind in (K.HANDOVER, K.RETURN):
+        _require(user, "central_cash", "accounting")
+    elif transfer.kind == K.COLLECTION:
+        _require(user, "accounting")
+    else:
+        _require(user, "branch_cash")
+        _require_branch(user, transfer.to_account.branch)
+
+
+def can_receive(user, transfer: CashTransfer) -> bool:
+    try:
+        _require_receiver(user, transfer)
+    except PermissionDenied:
+        return False
+    return True
+
+
+@transaction.atomic
+def send_to_bank(*, branch: Branch, amount, bank_account: CashAccount, user, courier="", comment="") -> CashTransfer:
+    """Inkassatsiya: savdo pulini tanlangan bank hisobiga. Buxgalter bank ko'chirmasini ko'rib qabul qiladi."""
+    _require(user, "branch_cash")
+    _require_branch(user, branch)
+    amount = _positive(amount)
+    if bank_account.kind != CashAccount.Kind.CENTRAL_BANK:
+        raise ValidationError("Bank hisobini tanlang.")
+    source = get_account(branch, CashAccount.Kind.BRANCH_INCOME)
+    if _locked_balance(source) < amount:
+        raise ValidationError("Kassada buncha pul yo'q.")
+    transfer = CashTransfer.objects.create(
+        kind=CashTransfer.Kind.COLLECTION, from_account=source, to_account=bank_account,
+        amount=amount, courier=courier, comment=comment, sent_by=user,
+    )
+    _post(source, -amount, transfer, user, f"Inkassatsiya: {bank_account} (yo'lda)")
+    notify.collection_sent(transfer)
+    return transfer
+
+
+@transaction.atomic
+def send_deposit(*, branch: Branch, amount, user, comment="") -> CashTransfer:
+    """Markaz filial xarajat kassasiga oylik pul yuboradi. Filial menejeri qabul qilgach kassaga tushadi."""
+    _require(user, "central_cash")
+    amount = _positive(amount)
+    if branch.is_central:
+        raise ValidationError("Filialni tanlang.")
+    source = get_account(central_branch(), CashAccount.Kind.CENTRAL_CASH)
+    if _locked_balance(source) < amount:
+        raise ValidationError("Markaziy kassada yetarli pul yo'q.")
+    transfer = CashTransfer.objects.create(
+        kind=CashTransfer.Kind.DEPOSIT, from_account=source,
+        to_account=get_account(branch, CashAccount.Kind.BRANCH_EXPENSE),
+        amount=amount, comment=comment, sent_by=user,
+    )
+    _post(source, -amount, transfer, user, "Oylik xarajat puli yuborildi (yo'lda)")
+    notify.expense_funded(transfer)
+    return transfer
+
+
+@transaction.atomic
+def return_leftover(*, branch: Branch, amount, user, courier="", comment="") -> CashTransfer:
+    """Filial xarajat kassasida ortgan pulni markaziy kassaga qaytaradi."""
+    _require(user, "branch_cash")
+    _require_branch(user, branch)
+    amount = _positive(amount)
+    source = get_account(branch, CashAccount.Kind.BRANCH_EXPENSE)
+    _locked_balance(source)
+    if available_balance(source) < amount:
+        raise ValidationError("Xarajat kassasida buncha bo'sh pul yo'q (tasdiq kutayotgan xarajatlar ham hisobga olinadi).")
+    transfer = CashTransfer.objects.create(
+        kind=CashTransfer.Kind.RETURN, from_account=source,
+        to_account=get_account(central_branch(), CashAccount.Kind.CENTRAL_CASH),
+        amount=amount, courier=courier, comment=comment, sent_by=user,
+    )
+    _post(source, -amount, transfer, user, "Xarajat qoldig'i markazga qaytarildi (yo'lda)")
+    notify.handover_sent(transfer)
+    return transfer
+
+
 @transaction.atomic
 def accept_transfer(*, transfer: CashTransfer, user, received_amount=None, comment="") -> CashTransfer:
     """Qabul qiluvchi 'Qabul qildim' bosadi. Farq bo'lsa, haqiqiy summa yoziladi."""
     transfer = CashTransfer.objects.select_for_update().get(pk=transfer.pk)
     if transfer.status != CashTransfer.Status.IN_TRANSIT:
         raise ValidationError("O'tkazma allaqachon yopilgan.")
-    if transfer.kind == CashTransfer.Kind.HANDOVER:
-        _require(user, "central_cash")
-    else:
-        _require(user, "branch_cash")
-        _require_branch(user, transfer.to_account.branch)
+    _require_receiver(user, transfer)
 
     received = transfer.amount if received_amount is None else Decimal(received_amount)
     if received < 0 or received > transfer.amount:
@@ -187,11 +286,7 @@ def reject_transfer(*, transfer: CashTransfer, user, comment="") -> CashTransfer
     transfer = CashTransfer.objects.select_for_update().get(pk=transfer.pk)
     if transfer.status != CashTransfer.Status.IN_TRANSIT:
         raise ValidationError("O'tkazma allaqachon yopilgan.")
-    if transfer.kind == CashTransfer.Kind.HANDOVER:
-        _require(user, "central_cash")
-    else:
-        _require(user, "branch_cash")
-        _require_branch(user, transfer.to_account.branch)
+    _require_receiver(user, transfer)
     transfer.status = CashTransfer.Status.REJECTED
     transfer.comment = comment or transfer.comment
     transfer.accepted_by = user
@@ -217,7 +312,7 @@ def request_expense(*, branch: Branch, amount, purpose: str, user, category=None
 
 @transaction.atomic
 def decide_expense(*, request: ExpenseRequest, user, approve: bool, comment="") -> ExpenseRequest:
-    """Faqat bosh direktor. Summa chegarasi yo'q: har bir so'rov shu yerdan o'tadi."""
+    """Bosh buxgalter. Summa chegarasi yo'q: har bir so'rov shu yerdan o'tadi."""
     _require(user, "approve")
     request = ExpenseRequest.objects.select_for_update().get(pk=request.pk)
     if request.status != ExpenseRequest.Status.PENDING:
@@ -237,7 +332,7 @@ def fund_expense(*, request: ExpenseRequest, user, comment="") -> CashTransfer:
     _require(user, "central_cash")
     request = ExpenseRequest.objects.select_for_update().get(pk=request.pk)
     if request.status != ExpenseRequest.Status.APPROVED:
-        raise ValidationError("So'rov direktor tomonidan tasdiqlanmagan.")
+        raise ValidationError("So'rov buxgalter tomonidan tasdiqlanmagan.")
     source = get_account(central_branch(), CashAccount.Kind.CENTRAL_CASH)
     if _locked_balance(source) < request.amount:
         raise ValidationError("Markaziy kassada yetarli pul yo'q.")
@@ -257,20 +352,44 @@ def fund_expense(*, request: ExpenseRequest, user, comment="") -> CashTransfer:
 @transaction.atomic
 def record_expense(*, account: CashAccount, amount, user, date, category=None, supplier=None, comment="", receipt=None) -> Expense:
     if account.kind == CashAccount.Kind.BRANCH_INCOME:
-        raise ValidationError("Filial kirim kassasidan xarajat qilib bo'lmaydi; pul markazga topshiriladi.")
+        raise ValidationError("Filial savdo kassasidan xarajat qilib bo'lmaydi; pul markazga yoki bankka yuboriladi.")
     if account.kind == CashAccount.Kind.BRANCH_EXPENSE:
         _require(user, "branch_cash")
         _require_branch(user, account.branch)
     else:
-        _require(user, "central_cash")
+        _require(user, "central_cash", "accounting")
     amount = _positive(amount)
-    if _locked_balance(account) < amount:
-        raise ValidationError("Hisobda yetarli pul yo'q.")
+    _locked_balance(account)
+    if available_balance(account) < amount:
+        raise ValidationError("Hisobda yetarli pul yo'q (tasdiq kutayotgan xarajatlar ham hisobga olinadi).")
     expense = Expense.objects.create(
         account=account, amount=amount, created_by=user, date=date,
         category=category, supplier=supplier, comment=comment, receipt=receipt or "",
     )
-    _post(account, -amount, expense, user, comment or "Xarajat")
+    notify.expense_pending(expense)
+    return expense
+
+
+@transaction.atomic
+def decide_spend(*, expense: Expense, user, approve: bool, comment="") -> Expense:
+    """Bosh buxgalter yozilgan xarajatni tasdiqlaydi: shundagina pul hisobdan yechiladi."""
+    _require(user, "approve")
+    expense = Expense.objects.select_for_update().get(pk=expense.pk)
+    if expense.status != Expense.Status.PENDING:
+        raise ValidationError("Xarajat allaqachon ko'rib chiqilgan.")
+    expense.decided_by = user
+    expense.decided_at = timezone.now()
+    expense.decision_comment = comment
+    if approve:
+        if _locked_balance(expense.account) < expense.amount:
+            raise ValidationError("Hisobda yetarli pul yo'q.")
+        expense.status = Expense.Status.APPROVED
+        expense.save()
+        _post(expense.account, -expense.amount, expense, user, expense.comment or "Xarajat")
+    else:
+        expense.status = Expense.Status.REJECTED
+        expense.save()
+    notify.expense_spend_decided(expense)
     return expense
 
 
@@ -332,7 +451,7 @@ def pay_refund(*, refund: Refund, account: CashAccount, user) -> Refund:
         raise ValidationError("Pul faqat markaziy kassa yoki bankdan qaytariladi.")
     refund = Refund.objects.select_for_update().get(pk=refund.pk)
     if refund.status != Refund.Status.APPROVED:
-        raise ValidationError("Qaytarish direktor tomonidan tasdiqlanmagan.")
+        raise ValidationError("Qaytarish buxgalter tomonidan tasdiqlanmagan.")
     if _locked_balance(account) < refund.approved_amount:
         raise ValidationError("Hisobda yetarli pul yo'q.")
     refund.status = Refund.Status.PAID
@@ -344,3 +463,50 @@ def pay_refund(*, refund: Refund, account: CashAccount, user) -> Refund:
     enrollment.status = Enrollment.Status.CANCELLED
     enrollment.save(update_fields=["status"])
     return refund
+
+
+# --- bosh buxgalter: yangi o'quvchilar tekshiruvi ---------------------------
+
+@transaction.atomic
+def review_enrollment(*, enrollment: Enrollment, user, decision: str, comment="") -> Enrollment:
+    """decision: approved | held | rejected. Kutish va rad etishda izoh majburiy."""
+    _require(user, "accounting")
+    R = Enrollment.Review
+    if decision not in (R.APPROVED, R.HELD, R.REJECTED):
+        raise ValidationError("Qaror noto'g'ri.")
+    if decision != R.APPROVED and not comment.strip():
+        raise ValidationError("Menejer nimani tuzatishi kerakligini izohda yozing.")
+    enrollment = Enrollment.objects.select_for_update().get(pk=enrollment.pk)
+    enrollment.review_status = decision
+    enrollment.review_comment = comment.strip()
+    enrollment.reviewed_by = user
+    enrollment.reviewed_at = timezone.now()
+    enrollment.save(update_fields=["review_status", "review_comment", "reviewed_by", "reviewed_at"])
+    notify.enrollment_reviewed(enrollment)
+    return enrollment
+
+
+def resubmit_enrollment(*, enrollment: Enrollment, user) -> Enrollment:
+    """Menejer kamchilikni tuzatdi: o'quvchi yana buxgalter tekshiruviga tushadi."""
+    _require(user, "payments")
+    _require_branch(user, enrollment.group.branch)
+    if enrollment.review_status in (Enrollment.Review.HELD, Enrollment.Review.REJECTED):
+        enrollment.review_status = Enrollment.Review.PENDING
+        enrollment.save(update_fields=["review_status"])
+    return enrollment
+
+
+# --- tashqi avtomaktablar ----------------------------------------------------
+
+@transaction.atomic
+def receive_school_payment(*, school: ExternalSchool, amount, account: CashAccount, user, date=None, comment="") -> ExternalSchoolPayment:
+    """Tashqi avtomaktab qarzini to'ladi: naqd markaziy kassaga yoki bank hisobiga."""
+    _require(user, "accounting")
+    if account.kind not in (CashAccount.Kind.CENTRAL_CASH, CashAccount.Kind.CENTRAL_BANK):
+        raise ValidationError("Pul markaziy kassa yoki bank hisobiga tushadi.")
+    payment = ExternalSchoolPayment.objects.create(
+        school=school, amount=_positive(amount), account=account, date=date or timezone.localdate(),
+        comment=comment, created_by=user,
+    )
+    _post(account, payment.amount, payment, user, f"Tashqi avtomaktab to'lovi: {school}")
+    return payment

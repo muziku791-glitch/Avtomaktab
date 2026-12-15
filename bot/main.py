@@ -20,7 +20,7 @@ from django.conf import settings  # noqa: E402
 
 from apps.accounts.models import User  # noqa: E402
 from apps.finance import services  # noqa: E402
-from apps.finance.models import CashTransfer, ExpenseRequest, Payment, Refund  # noqa: E402
+from apps.finance.models import CashTransfer, Expense, ExpenseRequest, Payment, Refund  # noqa: E402
 from apps.finance.reports import dashboard  # noqa: E402
 
 dp = Dispatcher()
@@ -83,7 +83,7 @@ async def report(message: Message):
 
 @dp.callback_query(F.data.startswith("exp:"))
 async def expense_decision(cb: CallbackQuery):
-    """Direktorga yuborilgan xabardagi 'Tasdiqlash' / 'Rad etish' tugmalari: exp:<id>:ok | exp:<id>:no"""
+    """Bosh buxgalterga yuborilgan xabardagi 'Tasdiqlash' / 'Rad etish' tugmalari: exp:<id>:ok | exp:<id>:no"""
     user = await _user_by_tg(cb.from_user.id)
     _, req_id, action = cb.data.split(":")
     try:
@@ -91,6 +91,19 @@ async def expense_decision(cb: CallbackQuery):
         await sync_to_async(services.decide_expense)(request=req, user=user, approve=action == "ok")
         await cb.message.edit_text(cb.message.text + ("\n\nTasdiqlandi" if action == "ok" else "\n\nRad etildi"))
     except Exception as exc:  # foydalanuvchiga tushunarli xabar
+        await cb.answer(str(exc), show_alert=True)
+
+
+@dp.callback_query(F.data.startswith("spd:"))
+async def spend_decision(cb: CallbackQuery):
+    """Bosh buxgalter: yozilgan xarajatni tasdiqlash. spd:<id>:ok | spd:<id>:no"""
+    user = await _user_by_tg(cb.from_user.id)
+    _, eid, action = cb.data.split(":")
+    try:
+        e = await sync_to_async(Expense.objects.get)(pk=int(eid))
+        await sync_to_async(services.decide_spend)(expense=e, user=user, approve=action == "ok")
+        await cb.message.edit_text(cb.message.text + ("\n\nTasdiqlandi" if action == "ok" else "\n\nRad etildi"))
+    except Exception as exc:
         await cb.answer(str(exc), show_alert=True)
 
 
@@ -109,7 +122,7 @@ async def transfer_accept(cb: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("pay:"))
 async def payment_decision(cb: CallbackQuery):
-    """Markaziy kassir: bank to'lovini tasdiqlash. pay:<id>:ok | pay:<id>:no"""
+    """Markaziy kassir yoki buxgalter: bank to'lovini tasdiqlash. pay:<id>:ok | pay:<id>:no"""
     user = await _user_by_tg(cb.from_user.id)
     _, pid, action = cb.data.split(":")
     try:
@@ -122,7 +135,7 @@ async def payment_decision(cb: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("ref:"))
 async def refund_decision(cb: CallbackQuery):
-    """Direktor: pul qaytarishni tasdiqlash (so'ralgan summa bilan). ref:<id>:ok | ref:<id>:no"""
+    """Bosh buxgalter: pul qaytarishni tasdiqlash (so'ralgan summa bilan). ref:<id>:ok | ref:<id>:no"""
     user = await _user_by_tg(cb.from_user.id)
     _, rid, action = cb.data.split(":")
     try:
