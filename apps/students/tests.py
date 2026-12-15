@@ -23,6 +23,27 @@ def make_pdf(rows, header=True):
     return buf.getvalue()
 
 
+def make_notice_pdf(rows):
+    """my.gov.uz "Ro'yxatdan o'tkazilganlik xaqida xabarnoma" ko'rinishi: sarlavha matni, jadval, 2-betda sarlavhasiz davomi."""
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Table, TableStyle
+
+    st = getSampleStyleSheet()["Normal"]
+    grid = TableStyle([("GRID", (0, 0), (-1, -1), 0.5, (0, 0, 0))])
+    head = [["F.I.SH", "O'quvchining JSHSHIR", "Pasport seriyasi va raqami", "Tug'ilgan sana"]]
+    t1, t2 = Table(head + rows[:2]), Table(rows[2:])
+    t1.setStyle(grid)
+    t2.setStyle(grid)
+    buf = io.BytesIO()
+    SimpleDocTemplate(buf, pagesize=A4).build([
+        Paragraph("Ro'yxatdan o'tkazilganlik xaqida xabarnoma", st),
+        Paragraph("112-sonli \"B\" toifaga qayta tayyorlash o'quv guruhini muvaffaqiyatli ro'yxatdan o'tqazganingizni ma'lum qilamiz.", st),
+        Paragraph("O'qish boshlanish sanasi: 10-12-2026 O'qish tugash sanasi: 02-03-2027", st),
+        t1, PageBreak(), t2])
+    return buf.getvalue()
+
+
 class MyGovTests(TestCase):
     def setUp(self):
         self.central = Branch.objects.create(name="Markaziy", is_central=True)
@@ -49,6 +70,20 @@ class MyGovTests(TestCase):
         self.assertEqual(rows[0]["full_name"], "ALIYEV VALI ANVAR O'G'LI")
         self.assertEqual(rows[0]["class_number"], "101")
         self.assertEqual(rows[0]["end_date"], date(2027, 3, 15))
+
+    def test_parse_mygov_notice(self):
+        rows = mygov.parse_pdf(io.BytesIO(make_notice_pdf([
+            ["ALIYEV VALI\nANVAR O'G'LI", "31234567890123", "AC1234567", "06-09-1997"],
+            ["KARIMOV ALI", "41234567890123", "AD7654321", "13-12-2005"],
+            ["NOMA'LUM ODAM", "59999999999999", "AE1111111", "14-11-2008"],
+        ])))
+        self.assertEqual([r["pinfl"] for r in rows], ["31234567890123", "41234567890123", "59999999999999"])
+        first = rows[0]
+        self.assertEqual(first["full_name"], "ALIYEV VALI ANVAR O'G'LI")
+        self.assertEqual((first["class_number"], first["category"], first["end_date"]), ("112", "B", date(2027, 3, 2)))
+        self.assertEqual((first["passport"], first["birth_date"]), ("AC1234567", date(1997, 9, 6)))
+        # 2-betdagi sarlavhasiz davomida ham tug'ilgan sana tugash sanasi deb olinmaydi
+        self.assertEqual((rows[2]["birth_date"], rows[2]["end_date"], rows[2]["class_number"]), (date(2008, 11, 14), date(2027, 3, 2), "112"))
 
     def test_parse_without_header(self):
         rows = mygov.parse_pdf(io.BytesIO(make_pdf(self.ROWS, header=False)))

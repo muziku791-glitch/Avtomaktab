@@ -256,6 +256,8 @@ class MyGovRecord(models.Model):
     class_number = models.CharField("Sinf raqami", max_length=40, blank=True)
     instructor = models.CharField("Instruktor", max_length=160, blank=True)
     end_date = models.DateField("Tugash sanasi", null=True, blank=True)
+    passport = models.CharField("Pasport (MyGov)", max_length=20, blank=True)
+    birth_date = models.DateField("Tug'ilgan sana (MyGov)", null=True, blank=True)
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.UNMATCHED)
     enrollment = models.ForeignKey(Enrollment, on_delete=models.SET_NULL, null=True, blank=True, related_name="mygov_records")
     external_student = models.ForeignKey(ExternalStudent, on_delete=models.SET_NULL, null=True, blank=True, related_name="mygov_records")
@@ -267,3 +269,16 @@ class MyGovRecord(models.Model):
         verbose_name = "MyGov qatori"
         verbose_name_plural = "MyGov qatorlari"
         ordering = ["status", "full_name"]
+
+    @property
+    def mismatches(self):
+        """MyGov va bizdagi ma'lumot farqi: pasport yoki tug'ilgan sana."""
+        person = self.enrollment.student if self.enrollment_id else self.external_student
+        if person is None:
+            return []
+        out = []
+        if self.passport and person.passport and self.passport.upper() != person.passport.replace(" ", "").upper():
+            out.append(f"Pasport: bizda {person.passport}, MyGov'da {self.passport}")
+        if self.birth_date and person.birth_date and self.birth_date != person.birth_date:
+            out.append(f"Tug'ilgan sana: bizda {person.birth_date:%d.%m.%Y}, MyGov'da {self.birth_date:%d.%m.%Y}")
+        return out

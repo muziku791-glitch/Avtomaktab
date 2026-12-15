@@ -1,7 +1,10 @@
 """MyGov PDF ro'yxatini o'qish va bizdagi o'quvchilar bilan JSHSHIR bo'yicha solishtirish.
 
-PDF ko'rinishi vaqt o'tishi bilan o'zgarishi mumkin, shuning uchun:
-1) avval jadval sarlavhasidan ustunlar topiladi (JSHSHIR, F.I.Sh, toifa, sinf/guruh, instruktor, tugash sanasi);
+Asosiy shakl — YHXX "Ro'yxatdan o'tkazilganlik xaqida xabarnoma" (my.gov.uz):
+  sarlavhada "112-sonli “B” toifaga ... o'quv guruhini", "O'qish tugash sanasi: 02-03-2027";
+  jadvalda F.I.SH | JSHSHIR | Pasport | Tug'ilgan sana; keyingi betlarda jadval sarlavhasiz davom etadi.
+Boshqa shakllar uchun:
+1) jadval sarlavhasidan ustunlar topiladi (JSHSHIR, F.I.Sh, toifa, sinf/guruh, instruktor, tugash sanasi...);
 2) sarlavha topilmasa, har bir qatordan 14 xonali raqam (JSHSHIR) va uning atrofidagi ma'lumot olinadi.
 """
 
@@ -24,7 +27,13 @@ HEADERS = {
     "class_number": ("sinf", "guruh", "группа", "гуруҳ", "синф"),
     "instructor": ("instruktor", "инструктор", "o'qituvchi", "ustoz"),
     "end_date": ("tugash", "yakun", "окончан", "тугаш", "якун"),
+    "passport": ("pasport", "паспорт"),
+    "birth_date": ("tug‘ilgan", "tug'ilgan", "tugilgan", "tugʻilgan", "туғилган", "рождения"),
 }
+# Hujjat sarlavhasi: guruh (sinf) raqami, toifa va o'qish tugash sanasi butun ro'yxatga tegishli.
+DOC_GROUP_RE = re.compile(r"(\d+)\s*-?\s*sonli\s*[“\"'«]?\s*([A-Za-z]{1,3}\d?)\s*[”\"'»]?\s*toifa", re.IGNORECASE)
+DOC_END_RE = re.compile(r"tugash\s+sanasi\s*:?\s*(\d{2}[./-]\d{2}[./-]\d{4})", re.IGNORECASE)
+DOC_START_RE = re.compile(r"boshlanish\s+sanasi\s*:?\s*(\d{2}[./-]\d{2}[./-]\d{4})", re.IGNORECASE)
 
 
 def _clean(cell) -> str:
@@ -80,10 +89,10 @@ def _guess_row(cells):
     }
 
 
-def _rows_from_tables(tables):
+def _rows_from_tables(tables, cols=None):
+    """cols — oldingi betda topilgan ustunlar: jadval keyingi betda sarlavhasiz davom etadi."""
     out = []
     for table in tables:
-        cols = None
         for raw in table:
             cells = [_clean(c) for c in raw]
             if not any(cells):
@@ -100,13 +109,30 @@ def _rows_from_tables(tables):
                 out.append({
                     "pinfl": m.group(1), "full_name": get("full_name"), "category": get("category").upper()[:8],
                     "class_number": get("class_number")[:40], "instructor": get("instructor")[:160],
-                    "end_date": _date(get("end_date")),
+                    "end_date": _date(get("end_date")), "passport": get("passport").replace(" ", "")[:20],
+                    "birth_date": _date(get("birth_date")),
                 })
             else:
                 row = _guess_row(cells)
                 if row:
                     out.append(row)
-    return out
+    return out, cols
+
+
+def doc_info(text: str) -> dict:
+    """Hujjat sarlavhasidan guruh raqami, toifa, boshlanish va tugash sanasi."""
+    text = re.sub(r"\s+", " ", text or "")
+    info = {}
+    m = DOC_GROUP_RE.search(text)
+    if m:
+        info["class_number"], info["category"] = m.group(1), m.group(2).upper()
+    m = DOC_END_RE.search(text)
+    if m:
+        info["end_date"] = _date(m.group(1))
+    m = DOC_START_RE.search(text)
+    if m:
+        info["start_date"] = _date(m.group(1))
+    return info
 
 
 def _rows_from_text(text):
@@ -131,15 +157,24 @@ def _rows_from_text(text):
 def parse_pdf(fileobj):
     import pdfplumber
 
-    rows = []
+    rows, cols, info = [], None, {}
     with pdfplumber.open(fileobj) as pdf:
         for page in pdf.pages:
-            page_rows = _rows_from_tables(page.extract_tables())
+            text = page.extract_text() or ""
+            if not info:
+                info = doc_info(text)
+            page_rows, cols = _rows_from_tables(page.extract_tables(), cols)
             if not page_rows:
-                page_rows = _rows_from_text(page.extract_text() or "")
+                page_rows = _rows_from_text(text)
             rows.extend(page_rows)
     unique = {}
     for r in rows:
+        r.setdefault("passport", "")
+        r.setdefault("birth_date", None)
+        # Sarlavhadagi guruh, toifa va tugash sanasi qatorda bo'lmasa, hamma qatorga yoziladi.
+        for key in ("class_number", "category", "end_date"):
+            if info.get(key) and not r.get(key):
+                r[key] = info[key]
         unique.setdefault(r["pinfl"], r)  # bir odam ikki marta chiqsa, birinchisi olinadi
     return list(unique.values())
 
@@ -177,7 +212,7 @@ def create_preview(*, fileobj, user) -> MyGovUpload:
     for r in rows:
         rec = MyGovRecord(upload=upload, pinfl=r["pinfl"], full_name=r["full_name"][:255] or "—",
                           category=r["category"][:8], class_number=r["class_number"], instructor=r["instructor"],
-                          end_date=r["end_date"])
+                          end_date=r["end_date"], passport=r["passport"], birth_date=r["birth_date"])
         enr = find_enrollment(r["pinfl"])
         ext = None if enr else ExternalStudent.objects.filter(pinfl=r["pinfl"]).order_by("-date").first()
         if enr:
@@ -205,9 +240,19 @@ def apply_upload(*, upload: MyGovUpload, user) -> int:
     count = 0
     for rec in upload.records.filter(status=MyGovRecord.Status.MATCHED).select_related("enrollment__student", "external_student"):
         person = rec.enrollment.student if rec.enrollment_id else rec.external_student
+        fields = []
         if rec.full_name and rec.full_name != "—":
             person.last_name, person.first_name, person.middle_name = split_name(rec.full_name)
-            person.save(update_fields=["last_name", "first_name", "middle_name"])
+            fields += ["last_name", "first_name", "middle_name"]
+        # Bizda bo'sh bo'lsa, pasport va tug'ilgan sana MyGov'dan to'ldiriladi.
+        if rec.passport and not person.passport:
+            person.passport = rec.passport
+            fields.append("passport")
+        if rec.birth_date and not person.birth_date:
+            person.birth_date = rec.birth_date
+            fields.append("birth_date")
+        if fields:
+            person.save(update_fields=fields)
         target = rec.enrollment or rec.external_student
         target.mygov_at = now
         target.mygov_class_number = rec.class_number
