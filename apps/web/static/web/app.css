@@ -98,3 +98,82 @@ tr.red td{background:#fdecea}
 .kpis>a{display:block;padding:14px 16px;border-right:1px solid var(--line);color:inherit;text-decoration:none}.kpis>a:last-child{border-right:0}.kpis>a:hover{background:#f6f8fd}
 @media print{.side,.no-print,.demo-banner,.msgs{display:none!important}main{padding:0}.card{border:0}body{background:#fff}td,th{padding:4px 6px;font-size:11px;white-space:normal}}
 .form label{min-width:0}.form input,.form select{width:100%;max-width:100%;box-sizing:border-box}
+
+/* ---- Telefon va planshet ---- */
+.topbar,.side-overlay{display:none}
+@media (max-width:900px){
+  .topbar{display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:30;height:56px;padding:0 12px;background:var(--side);box-shadow:0 2px 8px rgba(0,0,0,.18)}
+  .topbar .brand{text-decoration:none;display:flex}
+  .topbar .logo-mark{width:28px;height:28px}.topbar .logo-name{color:#fff;font-size:16px}.topbar .logo-sub{color:var(--amber);font-size:7px;margin-top:3px}
+  .menu-btn{display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border:0;border-radius:var(--r);background:transparent;color:#fff;cursor:pointer}
+  .menu-btn .ic{width:26px;height:26px}
+  .menu-btn:active{background:var(--side-active)}
+  .layout{display:block;min-height:calc(100vh - 56px)}
+  .side{position:fixed;z-index:50;top:0;bottom:0;left:0;width:min(300px,86vw);max-width:none;overflow-y:auto;transform:translateX(-105%);transition:transform .22s ease;box-shadow:4px 0 24px rgba(0,0,0,.3)}
+  body.menu-open .side{transform:none}
+  body.menu-open{overflow:hidden}
+  .side-overlay{display:block;position:fixed;inset:0;z-index:40;background:rgba(10,20,40,.45)}
+  .side-overlay[hidden]{display:none}
+  main{padding:16px 14px 28px;gap:14px}
+}
+@media (max-width:700px){
+  h1{font-size:19px}
+  .head{align-items:flex-start}
+  .head>.filters{width:100%}
+  .head>.filters .btn{flex:1 1 auto}
+  .card>.title{padding:10px 12px}
+  .card>.body{padding:12px}
+  .row{gap:14px}.row>.wide,.row>.narrow{flex-basis:100%}
+  .tiles{grid-template-columns:1fr;gap:14px}
+  .kpis{grid-template-columns:1fr 1fr}
+  .kpis>div,.kpis>a{padding:12px;border-right:0;border-bottom:1px solid var(--line)}
+  .kpis>div:nth-child(odd),.kpis>a:nth-child(odd){border-right:1px solid var(--line)}
+  .kpis .v{font-size:17px;overflow-wrap:anywhere}
+  /* filtrlar: har biri to'liq kenglikda, yozuv tepada */
+  .filters label{display:flex;flex-direction:column;gap:3px;flex:1 1 140px;min-width:0}
+  .filters label:has(input[type=checkbox]){flex-direction:row;align-items:center;gap:6px;flex-basis:100%}
+  .filters input:not([type=checkbox]),.filters select{width:100%;min-width:0;height:40px;font-size:16px}
+  .filters>.btn,.filters>button{flex:1 1 auto}
+  .form{grid-template-columns:1fr}
+  .form input,.form select,.form textarea{height:44px;font-size:16px}
+  .form textarea{height:auto;min-height:88px;padding:8px 10px}
+  .form .btn{width:100%}
+  .row-actions input{flex:1 1 100%;font-size:16px;height:40px}
+  .row-actions .btn{flex:1 1 auto}
+  .item{flex-wrap:wrap}
+  .item>form,.item>.btn{flex:0 0 auto}
+  .item:has(>form.filters) .grow{flex:1 1 100%}
+  .item>form.filters{flex:1 1 100%}
+  .card>.body>.btn.primary,.card>.body>button[type=submit]{width:100%;min-height:46px}
+  .form input[type=file]{height:auto;padding:9px 10px;font-size:14px}
+  .tabs{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .tabs a{white-space:nowrap}
+  .grid-ts td.name,.grid-ts th.name{position:sticky;left:0;z-index:1;background:#fff;max-width:150px;overflow:hidden;text-overflow:ellipsis;box-shadow:1px 0 0 var(--line)}
+  /* jadval -> kartochkalar */
+  table.stack thead{display:none}
+  table.stack,table.stack tbody,table.stack tr,table.stack td{display:block;width:100%}
+  table.stack tr{padding:10px 12px;border-bottom:1px solid var(--line)}
+  table.stack tr:last-child{border-bottom:0}
+  table.stack td{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:3px 0;border:0;white-space:normal;text-align:right;min-width:0;overflow-wrap:anywhere}
+  table.stack td::before{content:attr(data-label);flex:none;max-width:45%;text-align:left;font-size:11px;letter-spacing:.03em;text-transform:uppercase;color:var(--muted);font-weight:600}
+  table.stack td:not([data-label])::before,table.stack td[data-label=""]::before{content:none}
+  table.stack td:first-child{justify-content:flex-start;text-align:left;padding-bottom:5px}
+  table.stack td:first-child>.cv>a:first-child,table.stack td:first-child>.cv:not(:has(*)){font-weight:700;font-size:15px}
+  table.stack td:first-child::before{content:none}
+  table.stack td.span{justify-content:space-between;text-align:left}
+  table.stack td.blank,table.stack td.empty::before{display:none}
+  table.stack td.empty{display:block;text-align:left;font-weight:400}
+  table.stack td.num{text-align:right}
+  table.stack td.wrap{min-width:0}
+  table.stack td>.cv{min-width:0;flex:0 1 auto}
+  table.stack td:first-child>.cv{flex:1 1 auto}
+  table.stack td:has(form){display:block;text-align:left}
+  table.stack td:has(form)::before{display:block;max-width:none;margin-bottom:3px}
+  table.stack td.wrap:not(:first-child){display:block;text-align:left}
+  table.stack td.wrap:not(:first-child)::before{display:block;max-width:none;margin-bottom:2px}
+  table.stack td .row-actions,table.stack td form{width:100%}
+  table.stack tr.red{background:#fdecea}
+  table.stack tr.red td{background:transparent}
+  .scroll:has(> table.stack),.card.scroll:has(table.stack){overflow-x:visible}
+}
+@media print{.topbar,.side-overlay{display:none!important}}
