@@ -1,0 +1,44 @@
+{% extends "web/base.html" %}
+{% load pul %}
+{% block title %}Tashqi haq-qarz{% endblock %}
+{% block content %}
+<div class="head"><h1>Tashqi haq-qarz</h1>{% if can_edit %}<div class="filters"><a class="btn" href="{% url 'settings-add' 'tashqi-maktablar' %}">+ Tashqi avtomaktab</a><a class="btn" href="{% url 'settings-add' 'xizmatchilar' %}">+ Xizmatchi</a></div>{% endif %}</div>
+<div class="card kpis">
+  <div><div class="k">O'quvchilar bizga qarz</div><div class="v">{{ students_debt|pul }}</div></div>
+  <div><div class="k">Tashqi avtomaktablar bizga qarz</div><div class="v">{{ schools_debt|pul }}</div></div>
+  <div><div class="k">Biz tashqariga qarzmiz</div><div class="v danger">{{ suppliers_debt|pul }}</div></div>
+</div>
+<div class="row">
+  <section class="wide" style="display:flex;flex-direction:column;gap:18px">
+    <div class="card" id="xizmatchilar">
+      <div class="title"><h2>Biz qarzdormiz: turlari bo'yicha</h2>{% if can_edit %}<a href="{% url 'settings-section' 'xizmatchilar' %}">Ro'yxatni tahrirlash</a>{% endif %}</div>
+      {% for g in by_kind %}
+        <div class="item" style="background:#f6f8fd"><b class="grow">{{ g.label }}</b><span class="mono {% if g.debt > 0 %}danger{% endif %}">{{ g.debt|pul }}</span></div>
+        {% for s in g.items %}<div class="item"><span class="grow" style="padding-left:14px">{{ s.name }}{% if s.service %} <span class="muted">· {{ s.service }}</span>{% endif %}</span><span class="mono">{{ s.debt|pul }}</span></div>{% endfor %}
+      {% empty %}<div class="empty">Xizmatchilar yo'q. Kommunal, yoqilg'i, ta'mir, ijara, oylik, soliq, ehtiyot qismlar, internet uchun qo'shing.</div>{% endfor %}
+    </div>
+    <div class="card scroll" id="maktablar">
+      <div class="title"><h2>Bizga qarzdor: franshizasiz avtomaktablar</h2></div>
+      <table><thead><tr><th>Avtomaktab</th><th class="num">O'quvchilar</th><th class="num">Hisoblangan</th><th class="num">To'lagan</th><th class="num">Qarzi</th></tr></thead>
+      <tbody>{% for x in schools %}<tr><td><a href="{% url 'school-detail' x.pk %}">{{ x.name }}</a></td><td class="num">{{ x.students.count }}</td><td class="num mono">{{ x.billed|pul }}</td><td class="num mono">{{ x.paid|pul }}</td><td class="num mono {% if x.debt > 0 %}danger{% endif %}">{{ x.debt|pul }}</td></tr>
+      {% empty %}<tr><td colspan="5" class="empty">Tashqi avtomaktab qo'shilmagan.</td></tr>{% endfor %}</tbody></table>
+    </div>
+    <div class="card scroll">
+      <div class="title"><h2>O'quvchilar qarzi: sinflar (guruhlar) bo'yicha</h2></div>
+      <table><thead><tr><th>Guruh</th><th>Filial</th><th class="num">O'quvchi</th><th class="num">Qarz</th></tr></thead>
+      <tbody>{% for r in group_debts %}<tr><td><a href="{% url 'students' %}?group={{ r.group_id }}&debt=1">{{ r.group }}</a> <span class="muted">{{ r.category }}</span></td><td>{{ r.branch }}</td><td class="num">{{ r.students }}</td><td class="num mono danger">{{ r.debt|pul }}</td></tr>
+      {% empty %}<tr><td colspan="4" class="empty">Qarzdor guruh yo'q.</td></tr>{% endfor %}</tbody></table>
+    </div>
+  </section>
+  {% if can_edit %}
+  <section class="narrow">
+    <form method="post" class="card">{% csrf_token %}
+      <div class="title"><h2>Qarz yozish (hisob-faktura)</h2></div>
+      <div class="body"><div class="form" style="grid-template-columns:1fr">{% include "web/_form.html" with form=bill_form %}</div>
+      <p class="muted">Xizmat ko'rsatildi, oylik yoki soliq hisoblandi. To'lov «Xarajatlar»da shu xizmatchini tanlab yoziladi va qarz kamayadi.</p>
+      <button class="btn primary">Yozish</button></div>
+    </form>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

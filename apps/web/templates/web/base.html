@@ -11,16 +11,20 @@
   <nav class="side" aria-label="Asosiy menyu">
     <a class="brand" href="/">{% include "web/partials/logo.html" %}</a>
     {% with n=request.resolver_match.url_name %}
+    {% if can.accounting %}<a href="{% url 'accounting' %}" class="c-acc {% if n == 'accounting' or n == 'review-queue' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>Bosh buxgalter{% if acc_badge %}<span class="cnt">{{ acc_badge }}</span>{% endif %}</a>{% endif %}
     {% if can.reports %}<a href="{% url 'dashboard' %}" class="c-home {% if n == 'dashboard' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Bosh sahifa</a>{% endif %}
-    {% if can.payments or can.reports %}<a href="{% url 'students' %}" class="c-users {% if n == 'students' or n == 'enroll' or n == 'enrollment' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg>O'quvchilar va guruhlar</a>{% endif %}
-    {% if can.central_cash or can.branch_cash or can.reports %}<a href="{% url 'cash' %}" class="c-cash {% if n == 'cash' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-wallet"/></svg>Kassalar va to'lovlar</a>{% endif %}
-    {% if can.central_cash or can.branch_cash or can.approve or can.reports %}<a href="{% url 'expenses' %}" class="c-exp {% if n == 'expenses' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-receipt"/></svg>Xarajatlar</a>{% endif %}
-    {% if can.reports %}<a href="{% url 'settings-section' 'xizmatchilar' %}" class="c-sup {% if request.resolver_match.kwargs.slug == 'xizmatchilar' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-truck"/></svg>Tashqi xizmatchilar</a>{% endif %}
+    {% if can.branch_cash and user.branch and not user.branch.is_central %}<a href="{% url 'branch-home' %}" class="c-branch {% if n == 'branch-home' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-building"/></svg>Filial oynasi</a>{% endif %}
+    {% if can.payments or can.reports or can.accounting %}<a href="{% url 'students' %}" class="c-users {% if n == 'students' or n == 'enroll' or n == 'enrollment' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg>O'quvchilar va guruhlar</a>{% endif %}
+    {% if can.accounting %}<a href="{% url 'mygov' %}" class="c-mygov {% if n == 'mygov' or n == 'mygov-preview' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>MyGov{% if mygov_red %}<span class="cnt red">{{ mygov_red }}</span>{% endif %}</a>{% endif %}
+    {% if can.central_cash or can.branch_cash or can.reports or can.accounting %}<a href="{% url 'cash' %}" class="c-cash {% if n == 'cash' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-wallet"/></svg>Kassalar va to'lovlar</a>
+    <a href="{% url 'cashbook' %}" class="c-book {% if n == 'cashbook' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-book"/></svg>Kassa daftari</a>{% endif %}
+    {% if can.central_cash or can.branch_cash or can.approve or can.reports or can.accounting %}<a href="{% url 'expenses' %}" class="c-exp {% if n == 'expenses' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-receipt"/></svg>Xarajatlar</a>{% endif %}
+    {% if can.reports or can.accounting %}<a href="{% url 'receivables' %}" class="c-sup {% if n == 'receivables' or n == 'school-detail' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-scale"/></svg>Tashqi haq-qarz</a>{% endif %}
     {% if can.staff %}<a href="{% url 'timesheet' %}" class="c-staff {% if n == 'timesheet' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-car"/></svg>Ustozlar va tabel</a>{% endif %}
-    {% if can.settings or can.staff or can.import_data %}<a href="{% url 'settings' %}" class="c-set {% if n == 'settings' or n == 'imports' or 'settings-' in n and request.resolver_match.kwargs.slug != 'xizmatchilar' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Sozlamalar</a>{% endif %}
+    {% if can.settings or can.staff or can.import_data or can.accounting %}<a href="{% url 'settings' %}" class="c-set {% if n == 'settings' or n == 'imports' or n == 'demo-data' or 'settings-' in n %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Sozlamalar</a>{% endif %}
     {% endwith %}
     {% if side_balances %}
-    <div class="label">Filial kassalari</div>
+    <div class="label">Savdo kassalari</div>
     {% for b in side_balances %}<div class="bal"><span>{{ b.name }}</span><span class="mono">{{ b.balance|pul }}</span></div>{% endfor %}
     {% endif %}
     <div class="bottom">

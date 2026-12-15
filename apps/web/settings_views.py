@@ -15,9 +15,9 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from apps.accounts.models import CAPABILITIES, Branch, Role, User
-from apps.finance.models import ExpenseCategory, Supplier, SupplierBill
+from apps.finance.models import CashAccount, ExpenseCategory, Supplier, SupplierBill
 from apps.staff.models import CalendarException, Employee, WeeklySchedule
-from apps.students.models import Category, Group
+from apps.students.models import Category, ExternalSchool, Group
 
 DATE = forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
 
@@ -170,17 +170,19 @@ SECTIONS = {
         "deletable": True,
     },
     "xizmatchilar": {
-        "title": "Tashqi xizmatchilar", "hint": "Yoqilg'i, ehtiyot qismlar, ta'mir, kommunal va boshqalar. Qarz = hisob-fakturalar − to'lovlar.",
-        "model": Supplier, "cap": "reports",
-        "form": _model_form(Supplier, ["name", "service", "phone", "tin"]),
+        "title": "Tashqi xizmatchilar (biz qarzdormiz)",
+        "hint": "Kommunal, yoqilg'i, ta'mir, ijara, oylik, soliq, ehtiyot qismlar, internet. Qarz = hisob-fakturalar − tasdiqlangan to'lovlar.",
+        "model": Supplier, "cap": "accounting",
+        "form": _model_form(Supplier, ["name", "kind", "service", "phone", "tin"]),
         "queryset": lambda: Supplier.objects.all(),
-        "columns": [("Nomi", lambda s: s.name), ("Xizmat", lambda s: s.service), ("Telefon", lambda s: s.phone), ("Qarz", lambda s: s.debt)],
-        "money_cols": {3},
+        "columns": [("Nomi", lambda s: s.name), ("Turi", lambda s: s.get_kind_display()), ("Izoh", lambda s: s.service),
+                    ("Telefon", lambda s: s.phone), ("Qarz", lambda s: s.debt)],
+        "money_cols": {4},
         "deletable": True,
     },
     "hisob-fakturalar": {
         "title": "Xizmatchilar hisob-fakturalari (qarz)", "hint": "Xizmat ko'rsatilganda yozing; to'lov Xarajatlar oynasida xizmatchini tanlab yoziladi.",
-        "model": SupplierBill, "cap": "central_cash",
+        "model": SupplierBill, "cap": "accounting",
         "form": _model_form(SupplierBill, ["supplier", "branch", "amount", "date", "due_date", "comment"],
                             labels={"supplier": "Xizmatchi", "amount": "Summa", "date": "Sana", "due_date": "To'lov muddati",
                                     "comment": "Izoh", "branch": "Filial"}, widgets={"date": DATE, "due_date": DATE}),
@@ -189,6 +191,28 @@ SECTIONS = {
                     ("Muddat", lambda b: b.due_date.strftime("%d.%m.%Y") if b.due_date else "—"), ("Izoh", lambda b: b.comment)],
         "money_cols": {2},
         "deletable": False,
+    },
+    "bank-hisoblari": {
+        "title": "Bank hisoblari", "hint": "Inkassatsiyada filial savdo pulini shu hisoblardan biriga yuboradi. Birinchisi asosiy hisob.",
+        "model": CashAccount, "cap": "accounting",
+        "form": _model_form(CashAccount, ["name", "bank_name", "account_number"],
+                            labels={"name": "Nomi (masalan: Asosiy hisob)", "bank_name": "Bank", "account_number": "Hisob raqami"}),
+        "queryset": lambda: CashAccount.objects.filter(kind=CashAccount.Kind.CENTRAL_BANK).order_by("id"),
+        "columns": [("Nomi", lambda a: a.name or "Asosiy bank hisobi"), ("Bank", lambda a: a.bank_name), ("Hisob raqami", lambda a: a.account_number),
+                    ("Qoldiq", lambda a: a.balance)],
+        "money_cols": {3},
+        "deletable": True,
+        "before_save": "bank",
+    },
+    "tashqi-maktablar": {
+        "title": "Franshizasiz (tashqi) avtomaktablar", "hint": "Ularning o'quvchilarini MyGov'ga biz kiritamiz; har bir o'quvchi uchun maktab bizga qarzdor bo'ladi.",
+        "model": ExternalSchool, "cap": "accounting",
+        "form": _model_form(ExternalSchool, ["name", "contact", "phone", "tin", "price_per_student", "is_active"]),
+        "queryset": lambda: ExternalSchool.objects.all(),
+        "columns": [("Nomi", lambda x: x.name), ("Mas'ul", lambda x: x.contact), ("Telefon", lambda x: x.phone),
+                    ("O'quvchi narxi", lambda x: x.price_per_student), ("Qarzi", lambda x: x.debt)],
+        "money_cols": {3, 4},
+        "deletable": True,
     },
     "xarajat-turlari": {
         "title": "Xarajat turlari", "hint": "",
@@ -204,7 +228,7 @@ GROUPS = [
     ("Foydalanuvchilar va huquqlar", ["foydalanuvchilar", "rollar"]),
     ("Tuzilma", ["filiallar", "toifalar", "guruhlar"]),
     ("Ustozlar va kalendar", ["ustozlar", "ish-jadvali", "bayramlar"]),
-    ("Moliya", ["xizmatchilar", "hisob-fakturalar", "xarajat-turlari"]),
+    ("Moliya", ["bank-hisoblari", "xizmatchilar", "hisob-fakturalar", "tashqi-maktablar", "xarajat-turlari"]),
 ]
 
 
@@ -254,7 +278,15 @@ def section_edit(request, slug, pk=None):
     obj = get_object_or_404(sec["model"], pk=pk) if pk else None
     form = sec["form"](request.POST or None, instance=obj, **_form_kwargs(sec, request))
     if request.method == "POST" and form.is_valid():
-        form.save()
+        item = form.save(commit=False)
+        if sec.get("before_save") == "bank" and not item.pk:
+            central = Branch.objects.filter(is_central=True).first()
+            if central is None:
+                messages.error(request, "Avval Markaziy ofis filialini yarating.")
+                return redirect("settings-section", slug=slug)
+            item.branch, item.kind = central, CashAccount.Kind.CENTRAL_BANK
+        item.save()
+        form.save_m2m()
         messages.success(request, "Saqlandi.")
         return redirect("settings-section", slug=slug)
     return render(request, "web/settings_form.html", {"sec": sec, "slug": slug, "form": form, "obj": obj})
@@ -285,6 +317,13 @@ class LoginView(auth_views.LoginView):
         if not User.objects.exists():
             return redirect("first-run")
         return super().dispatch(request, *args, **kwargs)
+
+    def get_default_redirect_url(self):
+        # Har bir rol o'z oynasiga: buxgalter, filial menejeri, rahbar paneli...
+        from django.urls import reverse
+
+        from .views import home_url_name
+        return reverse(home_url_name(self.request.user))
 
 
 # --- birinchi ishga tushirish ----------------------------------------------------

@@ -6,6 +6,13 @@
   <div><h1>{{ e.student }}</h1><div class="muted">{{ e.group.number }}-guruh · {{ e.group.category }} · {{ e.group.branch }} · {{ e.get_status_display }}</div></div>
   <a class="btn" href="{% url 'students' %}">Orqaga</a>
 </div>
+{% if e.review_status == 'held' or e.review_status == 'rejected' %}
+<div class="note red"><b>Bosh buxgalter: {{ e.get_review_status_display|lower }}.</b> {{ e.review_comment }}{% if can_fix %} Pastdagi «Hujjatlarni tuzatish» bo'limida to'g'rilab, qayta yuboring.{% endif %}</div>
+{% elif e.review_status == 'pending' %}
+<div class="note warn">Hujjatlar bosh buxgalter tekshiruvida.</div>
+{% elif e.mygov_at %}
+<div class="note">MyGov'ga yuklangan: sinf {{ e.mygov_class_number|default:"—" }}, toifa {{ e.mygov_category|default:e.group.category }}, instruktor {{ e.mygov_instructor|default:"—" }}, tugash {{ e.mygov_end_date|date:"d.m.Y"|default:"—" }}.</div>
+{% endif %}
 <div class="card kpis">
   <div><div class="k">Shartnoma</div><div class="v">{{ e.total_due|pul }}</div></div>
   <div><div class="k">To'langan</div><div class="v">{{ e.paid|pul }}</div></div>
@@ -26,8 +33,14 @@
     {% if refunds %}<div class="title" style="border-top:1px solid var(--line)"><h2>Qaytarish so'rovlari</h2></div>
     {% for r in refunds %}<div class="item"><span class="grow">{{ r.reason }}</span><span class="mono">{{ r.requested_amount|pul }}</span><span class="badge">{{ r.get_status_display }}</span></div>{% endfor %}{% endif %}
   </section>
-  {% if e.status == 'active' %}
   <section class="narrow">
+    {% if can_fix %}
+    <form method="post" enctype="multipart/form-data" class="card">{% csrf_token %}<input type="hidden" name="action" value="docs">
+      <div class="title"><h2>Hujjatlarni tuzatish</h2></div>
+      <div class="body"><div class="form" style="grid-template-columns:1fr">{% include "web/_form.html" with form=docs_form %}</div><br><button class="btn primary">Saqlash va qayta yuborish</button></div>
+    </form>
+    {% endif %}
+  {% if e.status == 'active' %}
     <form method="post" enctype="multipart/form-data" class="card">{% csrf_token %}<input type="hidden" name="action" value="pay">
       <div class="title"><h2>To'lov qabul qilish</h2></div>
       <div class="body"><div class="form" style="grid-template-columns:1fr">{% include "web/_form.html" with form=pay_form %}</div><br><button class="btn primary">Kirim qilish</button></div>
@@ -38,9 +51,9 @@
     </form>
     <form method="post" class="card">{% csrf_token %}<input type="hidden" name="action" value="refund">
       <div class="title"><h2>O'qishni tashlash va pul qaytarish</h2></div>
-      <div class="body"><div class="form" style="grid-template-columns:1fr">{% include "web/_form.html" with form=refund_form %}</div><p class="muted">So'rov bosh direktorga boradi.</p><button class="btn danger">So'rov yuborish</button></div>
+      <div class="body"><div class="form" style="grid-template-columns:1fr">{% include "web/_form.html" with form=refund_form %}</div><p class="muted">So'rov bosh buxgalterga boradi.</p><button class="btn danger">So'rov yuborish</button></div>
     </form>
-  </section>
   {% endif %}
+  </section>
 </div>
 {% endblock %}

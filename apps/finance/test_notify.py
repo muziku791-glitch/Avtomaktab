@@ -21,6 +21,7 @@ class NotifyTests(TestCase):
         self.director = mk("dir", Role.default("director"), self.central, 1)
         self.cc = mk("cc", Role.default("central_cashier"), self.central, 2)
         self.k1 = mk("k1", Role.default("branch_cashier"), self.b1, 3)
+        self.buh = mk("buh", Role.default("accountant"), self.central, 4)
         g = Group.objects.create(number="101", branch=self.b1, category=Category.objects.create(code="B"), start_date=date(2026, 12, 10), price=4_000_000)
         self.e = Enrollment.objects.create(student=Student.objects.create(last_name="A", first_name="B"), group=g, price=4_000_000, date=date(2026, 12, 6), created_by=self.k1)
 
@@ -37,16 +38,25 @@ class NotifyTests(TestCase):
 
         with self.captureOnCommitCallbacks(execute=True):
             s.accept_transfer(transfer=t, user=self.cc, received_amount=1_900_000)
-        self.assertIn("kamomad", self.sent_to(1)[-1]["text"])
+        self.assertIn("kamomad", self.sent_to(4)[-1]["text"])
 
         with self.captureOnCommitCallbacks(execute=True):
             req = s.request_expense(branch=self.b1, amount=300_000, purpose="Yoqilg'i", user=self.k1)
-        self.assertIn(f"exp:{req.pk}:ok", str(self.sent_to(1)[-1]["reply_markup"]))
+        self.assertIn(f"exp:{req.pk}:ok", str(self.sent_to(4)[-1]["reply_markup"]))
 
         with self.captureOnCommitCallbacks(execute=True):
-            s.decide_expense(request=req, user=self.director, approve=True)
+            s.decide_expense(request=req, user=self.buh, approve=True)
             t2 = s.fund_expense(request=req, user=self.cc)
         self.assertIn(f"trf:{t2.pk}:ok", str(self.sent_to(3)[-1]["reply_markup"]))
+
+        acc = s.get_account(self.b1, "branch_expense")
+        with self.captureOnCommitCallbacks(execute=True):
+            s.accept_transfer(transfer=t2, user=self.k1)
+            x = s.record_expense(account=acc, amount=100_000, user=self.k1, date=date.today())
+        self.assertIn(f"spd:{x.pk}:ok", str(self.sent_to(4)[-1]["reply_markup"]))
+        with self.captureOnCommitCallbacks(execute=True):
+            s.decide_spend(expense=x, user=self.buh, approve=True)
+        self.assertIn("TASDIQLANDI", self.sent_to(3)[-1]["text"])
 
     def test_bank_payment_and_refund_notifications(self):
         with self.captureOnCommitCallbacks(execute=True):
@@ -55,7 +65,7 @@ class NotifyTests(TestCase):
         with self.captureOnCommitCallbacks(execute=True):
             s.receive_payment(enrollment=self.e, amount=500_000, method=PaymentMethod.CASH, user=self.k1)
             r = s.request_refund(enrollment=self.e, amount=300_000, reason="Ketdi", user=self.k1)
-        self.assertIn(f"ref:{r.pk}:ok", str(self.sent_to(1)[-1]["reply_markup"]))
+        self.assertIn(f"ref:{r.pk}:ok", str(self.sent_to(4)[-1]["reply_markup"]))
 
     def test_nothing_sent_if_transaction_fails(self):
         with self.captureOnCommitCallbacks(execute=False) as callbacks:

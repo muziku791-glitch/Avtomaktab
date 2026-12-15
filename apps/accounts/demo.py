@@ -59,6 +59,15 @@ SUPPLIERS = [
     ("Toshkent shahar elektr tarmoqlari", "Kommunal", "Kommunal to'lovlar", "200933311"),
     ("Ijara: Chilonzor bino egasi", "Ijara", "Ijara", "308001122"),
 ]
+EXTRA_PAYABLES = [
+    ("Xodimlar oyligi (dekabr)", "salary", Decimal(18_500_000)),
+    ("Soliq qo'mitasi: QQS va daromad solig'i", "tax", Decimal(7_200_000)),
+    ("Uzonline internet", "internet", Decimal(850_000)),
+]
+EXTERNAL_SCHOOLS = [
+    ("Yo'l Ustasi avtomaktabi (Qibray)", "Sherzod Aliqulov", 7, [Decimal(3_000_000), Decimal(4_500_000)]),
+    ("Start Drive (Yangiyo'l)", "Lola Hamidova", 4, [Decimal(1_500_000)]),
+]
 EXPENSE_CATEGORIES = ["Ish haqi", "Soliqlar", "Yoqilg'i", "Ehtiyot qismlar", "Mashina ta'miri", "Kommunal to'lovlar", "Ijara", "Kanselyariya", "Boshqa"]
 EXPENSE_IDEAS = [
     ("Yoqilg'i", "Yoqilg'i: o'quv mashinalari uchun", (600_000, 1_500_000)),
@@ -153,11 +162,11 @@ class _Loader:
             name="Markaziy ofis", is_central=True, address="Toshkent, Mirobod tumani, Shahrisabz ko'chasi 3", phone="+998 71 200 11 00")
         self.branches = [Branch.objects.create(name=n, address=a, phone=p) for n, a, p in BRANCHES]
 
-        self.director = User.objects.filter(is_active=True, role__can_approve=True).first() or User.objects.filter(is_active=True, is_superuser=True).first()
+        self.director = User.objects.filter(is_active=True, role__can_settings=True).first() or User.objects.filter(is_active=True, is_superuser=True).first()
         if self.director is None:
             self.director = self.user("direktor", "director", self.central, "Bosh", "Direktor", "+998 90 100 00 01", is_staff=True, is_superuser=True)
         self.cc = self.user("markaz", "central_cashier", self.central, "Nodira", "Karimova", "+998 90 100 00 02")
-        self.user("buxgalter", "accountant", self.central, "Gulnora", "Saidova", "+998 90 100 00 03")
+        self.buh = self.user("buxgalter", "accountant", self.central, "Gulnora", "Saidova", "+998 90 100 00 03")
         self.cashiers = [
             self.user(f"kassir{i}", "branch_cashier", b, first, last, f"+998 90 100 00 1{i}")
             for i, (b, (first, last)) in enumerate(zip(self.branches, [("Malika", "Yusupova"), ("Shahnoza", "Rahimova"), ("Zarina", "Ergasheva"), ("Kamola", "Tursunova")]), 1)
@@ -169,10 +178,14 @@ class _Loader:
         self._teachers()
         self._groups()
         self._students()
+        self._banks()
         self._simulate_money()
         self._finish_paid()
         self._suppliers()
         self._refunds_and_transfers()
+        self._reviews_and_mygov()
+        self._external_schools()
+        self._today_pending()
         self._timesheet()
         DemoDataset.objects.create(usernames=self.usernames)
         return self.summary()
@@ -314,6 +327,8 @@ class _Loader:
                         self.backdate(since, conf)
                     else:
                         Payment.objects.filter(pk=p.pk).update(confirmed_at=None)
+            if day.day == 2 and day != start:
+                self._deposits(day)
             if day.weekday() == 5:  # shanba: filiallar markazga topshiradi
                 for bi, b in enumerate(self.branches):
                     acc = services.get_account(b, CashAccount.Kind.BRANCH_INCOME)
@@ -321,6 +336,16 @@ class _Loader:
                     if amount <= 0:
                         continue
                     last_week = (self.today - day).days < 7
+                    if bi == 0 and day.isocalendar().week % 2 == 0:
+                        # Birinchi filial har ikki haftada inkassatsiya bilan bankka topshiradi.
+                        since = self.last_entry_id()
+                        t = services.send_to_bank(branch=b, amount=amount, bank_account=self.bank2, user=self.cashiers[bi], courier="Inkassator")
+                        self.backdate(since, self.dt(day, 17), t, sent_at=True)
+                        if not last_week:
+                            since = self.last_entry_id()
+                            services.accept_transfer(transfer=t, user=self.buh)
+                            self.backdate(since, self.dt(day + timedelta(days=2), 11), t, accepted_at=True)
+                        continue
                     since = self.last_entry_id()
                     t = services.send_to_central(branch=b, amount=amount, user=self.cashiers[bi],
                                                  courier=self.rnd.choice(["Filial menejeri", "Kassirning o'zi", "Haydovchi Sardor"]))
@@ -344,8 +369,51 @@ class _Loader:
         done = [e.pk for e in self.enrollments if e.group.status == "finished" and e.debt <= 0]
         Enrollment.objects.filter(pk__in=done).update(status=Enrollment.Status.FINISHED)
 
+    def _banks(self):
+        from apps.finance import services
+        from apps.finance.models import CashAccount
+
+        main = services.get_account(self.central, CashAccount.Kind.CENTRAL_BANK)
+        CashAccount.objects.filter(pk=main.pk).update(name="Asosiy hisob", bank_name="Xalq banki", account_number="2020 8000 9051 2345 6001")
+        self.bank2 = CashAccount.objects.create(branch=self.central, kind=CashAccount.Kind.CENTRAL_BANK, name="Inkassatsiya hisobi",
+                                                bank_name="Kapitalbank", account_number="2020 8000 7004 1122 3002")
+
+    def _deposits(self, day):
+        """Har oy 2-sanada markaz har bir filial xarajat kassasiga oylik pul yuboradi."""
+        from apps.finance import services
+        from apps.finance.models import CashAccount
+
+        for bi, b in enumerate(self.branches):
+            if Decimal(services.get_account(self.central, CashAccount.Kind.CENTRAL_CASH).balance) < 3_000_000:
+                return
+            since = self.last_entry_id()
+            t = services.send_deposit(branch=b, amount=Decimal(3_000_000), user=self.cc, comment=f"Oylik xarajat puli ({day:%m.%Y})")
+            self.backdate(since, self.dt(day, 10), t, sent_at=True)
+            if (self.today - day).days <= 1 and bi == 0:
+                continue  # filial hali qabul qilmagan
+            since = self.last_entry_id()
+            services.accept_transfer(transfer=t, user=self.cashiers[bi])
+            self.backdate(since, self.dt(day, 15), t, accepted_at=True)
+
+    def _spend(self, acc, amount, user, day, cat, comment, supplier=None):
+        """Xarajat yoziladi; eski kunlardagisini bosh buxgalter tasdiqlagan (ba'zan rad etgan), oxirgilari kutmoqda."""
+        from apps.finance import services
+        from apps.finance.models import Expense
+
+        if services.available_balance(acc) < amount:
+            return None
+        since = self.last_entry_id()
+        x = services.record_expense(account=acc, amount=amount, user=user, date=day, category=self.exp_cats[cat],
+                                    supplier=supplier, comment=comment)
+        if (self.today - day).days >= 1:
+            approve = self.rnd.random() > 0.08
+            services.decide_spend(expense=x, user=self.buh, approve=approve, comment="" if approve else "Chek biriktirilmagan, qayta yozing")
+            Expense.objects.filter(pk=x.pk).update(decided_at=self.dt(day, 18))
+        self.backdate(since, self.dt(day, 18))
+        return x
+
     def _expense_round(self, day):
-        """Har bir xarajat: filial so'raydi -> direktor tasdiqlaydi -> markaz pul beradi -> filial qabul qiladi -> sarf yoziladi."""
+        """Filial oylik puldan sarflaydi (buxgalter tasdig'i bilan); ba'zan qo'shimcha pul so'raydi."""
         from apps.finance import services
         from apps.finance.models import CashAccount, ExpenseRequest
 
@@ -354,13 +422,16 @@ class _Loader:
         b, cashier = self.branches[bi], self.cashiers[bi]
         cat, purpose, (lo, hi) = self.rnd.choice(EXPENSE_IDEAS)
         amount = self.money(lo, hi)
+        acc = services.get_account(b, CashAccount.Kind.BRANCH_EXPENSE)
+        if self.rnd.random() < 0.7 and self._spend(acc, amount, cashier, day, cat, purpose):
+            return
         since = self.last_entry_id()
         req = services.request_expense(branch=b, amount=amount, purpose=purpose, user=cashier, category=self.exp_cats[cat])
         self.backdate(since, self.dt(day, 10), req, requested_at=True)
         if age <= 1:
-            return  # direktor hali ko'rmagan
+            return  # buxgalter hali ko'rmagan
         approve = self.rnd.random() > 0.15
-        services.decide_expense(request=req, user=self.director, approve=approve,
+        services.decide_expense(request=req, user=self.buh, approve=approve,
                                 comment="" if approve else "Hozircha kerak emas, keyingi oyga qoldiring")
         ExpenseRequest.objects.filter(pk=req.pk).update(decided_at=self.dt(day, 15))
         if not approve or age <= 3:
@@ -376,12 +447,9 @@ class _Loader:
         since = self.last_entry_id()
         services.accept_transfer(transfer=t, user=cashier)
         self.backdate(since, self.dt(day + timedelta(days=1), 16), t, accepted_at=True)
-        acc = services.get_account(b, CashAccount.Kind.BRANCH_EXPENSE)
         spent = amount if self.rnd.random() < 0.7 else amount - 100_000
-        since = self.last_entry_id()
-        services.record_expense(account=acc, amount=spent, user=cashier, date=day + timedelta(days=2),
-                                category=self.exp_cats[cat], comment=purpose)
-        self.backdate(since, self.dt(day + timedelta(days=2)))
+        if day + timedelta(days=2) <= self.today:
+            self._spend(acc, spent, cashier, day + timedelta(days=2), cat, purpose)
 
     def _central_expense(self, day):
         """Markazning o'z xarajatlari: 5-sanada oylik, 20-sanada avans (naqd kassadan), 15-sanada soliq (bankdan)."""
@@ -401,9 +469,7 @@ class _Loader:
             comment = f"Ustozlar {'oyligi' if day.day == 5 else 'avansi'} ({month:%m.%Y})"
         if Decimal(acc.balance) < amount:
             return
-        since = self.last_entry_id()
-        services.record_expense(account=acc, amount=amount, user=self.cc, date=day, category=self.exp_cats[cat], comment=comment)
-        self.backdate(since, self.dt(day, 12))
+        self._spend(acc, amount, self.cc, day, cat, comment)
 
     def _suppliers(self):
         """Tashqi xizmatchilar: hisob-fakturalar va markazdan qisman to'lovlar -> qolgani qarz."""
@@ -412,8 +478,9 @@ class _Loader:
 
         bank = services.get_account(self.central, CashAccount.Kind.CENTRAL_BANK)
         cash = services.get_account(self.central, CashAccount.Kind.CENTRAL_CASH)
+        kinds = {"Yoqilg'i": "fuel", "Ehtiyot qismlar": "parts", "Mashina ta'miri": "repair", "Kommunal": "utilities", "Ijara": "rent"}
         for i, (name, service, cat, tin) in enumerate(SUPPLIERS):
-            s = Supplier.objects.create(name=name, service=service, tin=tin, phone=f"+998 71 23{i} 45 6{i}")
+            s = Supplier.objects.create(name=name, service=service, kind=kinds.get(service, "other"), tin=tin, phone=f"+998 71 23{i} 45 6{i}")
             for k in range(3):
                 d = self.today - timedelta(days=60 - k * 25 - i)
                 SupplierBill.objects.create(
@@ -423,15 +490,16 @@ class _Loader:
             billed = sum(b.amount for b in s.bills.all())
             pay = (billed * Decimal(self.rnd.choice([0.3, 0.5, 0.6, 0.8])) / 100_000).quantize(Decimal(1)) * 100_000
             for acc in (bank, cash):
-                if pay > 0 and Decimal(acc.balance) >= pay:
-                    since = self.last_entry_id()
-                    services.record_expense(account=acc, amount=pay, user=self.cc, date=self.today - timedelta(days=12 + i),
-                                            category=self.exp_cats[cat], supplier=s, comment=f"{name}: qisman to'lov")
-                    self.backdate(since, self.dt(self.today - timedelta(days=12 + i)))
+                if pay > 0 and services.available_balance(acc) >= pay:
+                    self._spend(acc, pay, self.cc, self.today - timedelta(days=12 + i), cat, f"{name}: qisman to'lov", supplier=s)
                     break
+        for name, kind, amount in EXTRA_PAYABLES:
+            s = Supplier.objects.create(name=name, kind=kind, service="")
+            SupplierBill.objects.create(supplier=s, amount=amount, date=self.today - timedelta(days=5),
+                                        due_date=self.today + timedelta(days=10), comment="Hisoblangan")
 
     def _refunds_and_transfers(self):
-        """Pul qaytarish (biri to'langan, biri direktor tasdig'ida) va guruhga o'tkazish."""
+        """Pul qaytarish (biri to'langan, biri buxgalter tasdig'ida) va guruhga o'tkazish."""
         from apps.finance import services
         from apps.finance.models import CashAccount, Refund
         from apps.students.models import Enrollment, GroupTransfer
@@ -442,7 +510,7 @@ class _Loader:
             return
         e1, e2, e3 = studying[:3]
         r = services.request_refund(enrollment=e1, amount=min(e1.paid, Decimal(500_000)), reason="Oilaviy sabab: boshqa shaharga ko'chdi", user=self.cashier_for(e1.group.branch))
-        r = services.decide_refund(refund=r, user=self.director, approve=True)
+        r = services.decide_refund(refund=r, user=self.buh, approve=True)
         for acc in (services.get_account(self.central, CashAccount.Kind.CENTRAL_CASH), services.get_account(self.central, CashAccount.Kind.CENTRAL_BANK)):
             if Decimal(acc.balance) >= r.approved_amount:
                 since = self.last_entry_id()
@@ -457,6 +525,81 @@ class _Loader:
             new = services.transfer_to_group(enrollment=e3, new_group=target, user=self.cashier_for(e3.group.branch), date=self.today - timedelta(days=4))
             Enrollment.objects.filter(pk=new.pk).update(contract_number=(e3.contract_number or "") + "-o'tk")
             GroupTransfer.objects.filter(to_enrollment=new).update(date=self.today - timedelta(days=4))
+
+    def _reviews_and_mygov(self):
+        """Eski o'quvchilar buxgalterdan o'tgan va MyGov'da; oxirgi qabul qilinganlar tekshiruvda."""
+        from django.utils import timezone
+
+        from apps.students.models import Enrollment, MyGovRecord, MyGovUpload
+
+        recent = sorted(self.enrollments, key=lambda e: e.date)[-9:]
+        recent_ids = {e.pk for e in recent}
+        Enrollment.objects.exclude(pk__in=recent_ids).update(review_status=Enrollment.Review.APPROVED, reviewed_by=self.buh,
+                                                             reviewed_at=timezone.now())
+        if len(recent) >= 3:
+            Enrollment.objects.filter(pk=recent[0].pk).update(review_status=Enrollment.Review.HELD, reviewed_by=self.buh,
+                                                              review_comment="Shartnoma nusxasi biriktirilmagan")
+            Enrollment.objects.filter(pk=recent[1].pk).update(review_status=Enrollment.Review.REJECTED, reviewed_by=self.buh,
+                                                              review_comment="JSHSHIR pasportdagi bilan mos emas")
+            st = recent[2].student
+            st.passport = ""
+            st.save(update_fields=["passport"])
+        now = timezone.now()
+        for e in Enrollment.objects.filter(review_status=Enrollment.Review.APPROVED, group__status__in=["studying", "finished"]).select_related("group__teacher", "group__category"):
+            if self.rnd.random() < 0.85:
+                e.mygov_at = now - timedelta(days=self.rnd.randint(3, 40))
+                e.mygov_class_number = e.group.number
+                e.mygov_category = e.group.category.code
+                e.mygov_instructor = e.group.teacher.full_name if e.group.teacher else ""
+                e.mygov_end_date = e.group.end_date
+                e.save(update_fields=["mygov_at", "mygov_class_number", "mygov_category", "mygov_instructor", "mygov_end_date"])
+        upload = MyGovUpload.objects.create(file="mygov/namuna.pdf", uploaded_by=self.buh, applied=True)
+        for name, pinfl, cls in (("TOSHPO'LATOV BEKZOD ANVAR O'G'LI", "51203045670012", "103"), ("RASULOVA DILNOZA KAMOL QIZI", "62511025670034", "201")):
+            MyGovRecord.objects.create(upload=upload, pinfl=pinfl, full_name=name, category="B", class_number=cls,
+                                       instructor="Noma'lum", status=MyGovRecord.Status.UNMATCHED)
+
+    def _external_schools(self):
+        """Franshizasiz avtomaktablar: o'quvchilari (har biri ~1,5 mln) va qisman to'lovlar."""
+        from apps.finance import services
+        from apps.finance.models import CashAccount
+        from apps.students.models import ExternalSchool, ExternalStudent
+
+        cash = services.get_account(self.central, CashAccount.Kind.CENTRAL_CASH)
+        bank = services.get_account(self.central, CashAccount.Kind.CENTRAL_BANK)
+        for k, (name, contact, n, paid) in enumerate(EXTERNAL_SCHOOLS):
+            school = ExternalSchool.objects.create(name=name, contact=contact, phone=f"+998 93 55{k} 12 3{k}")
+            for i in range(n):
+                last, first = self.rnd.choice(LAST), self.rnd.choice(MALE)
+                ExternalStudent.objects.create(
+                    school=school, last_name=last, first_name=first, pinfl=str(self.rnd.randint(3 * 10**13, 6 * 10**13 - 1)),
+                    passport=f"A{self.rnd.choice('ABCDE')}{self.rnd.randint(1000000, 9999999)}", category="B",
+                    price=school.price_per_student, date=self.today - timedelta(days=self.rnd.randint(5, 50)), created_by=self.buh)
+            for j, amount in enumerate(paid):
+                since = self.last_entry_id()
+                services.receive_school_payment(school=school, amount=amount, account=bank if j % 2 else cash, user=self.buh,
+                                                date=self.today - timedelta(days=20 - j * 7), comment="To'lov")
+                self.backdate(since, self.dt(self.today - timedelta(days=20 - j * 7), 14))
+
+    def _today_pending(self):
+        """Bugungi ish: buxgalter tasdiqlashi kerak bo'lgan xarajatlar va yo'ldagi pul."""
+        from apps.finance import services
+        from apps.finance.models import CashAccount
+
+        ideas = [("Yoqilg'i", "Yoqilg'i: AI-92, 3 mashina", 450_000), ("Kanselyariya", "Shartnoma blankalari va qog'oz", 180_000),
+                 ("Mashina ta'miri", "Cobalt: old fara almashtirish", 650_000)]
+        for (cat, comment, amount), b, cashier in zip(ideas, self.branches, self.cashiers):
+            acc = services.get_account(b, CashAccount.Kind.BRANCH_EXPENSE)
+            if services.available_balance(acc) >= amount:
+                since = self.last_entry_id()
+                services.record_expense(account=acc, amount=Decimal(amount), user=cashier, date=self.today,
+                                        category=self.exp_cats[cat], comment=comment)
+                self.backdate(since, self.dt(self.today, 11))
+        b, cashier = self.branches[-1], self.cashiers[-1]
+        acc = services.get_account(b, CashAccount.Kind.BRANCH_EXPENSE)
+        if services.available_balance(acc) >= 200_000:
+            since = self.last_entry_id()
+            t = services.return_leftover(branch=b, amount=Decimal(200_000), user=cashier, comment="Oy oxiri qoldig'i")
+            self.backdate(since, self.dt(self.today, 12), t, sent_at=True)
 
     def _timesheet(self):
         """Ustozlar uchun oxirgi ~2 oylik tabel (bir nechta kasal/kelmagan kun bilan) va maosh hisobi."""
@@ -507,18 +650,21 @@ def clear() -> dict:
     if marker is None:
         raise DemoError("Test ma'lumotlari yuklanmagan. Bu tugma haqiqiy bazani o'chirmaydi.")
     from apps.finance.models import (
-        CashAccount, CashTransfer, Expense, ExpenseCategory, ExpenseRequest, LedgerEntry,
+        CashAccount, CashTransfer, Expense, ExpenseCategory, ExpenseRequest, ExternalSchoolPayment, LedgerEntry,
         Payment, PaymentAttachment, Refund, Supplier, SupplierBill,
     )
     from apps.imports.models import ImportJob
     from apps.staff.models import CalendarException, Employee, Payroll, Timesheet, WeeklySchedule
-    from apps.students.models import Category, Enrollment, Group, GroupTransfer, Student
+    from apps.students.models import (
+        Category, Enrollment, ExternalSchool, ExternalStudent, Group, GroupTransfer, MyGovRecord, MyGovUpload, Student,
+    )
 
     counts = {"o'quvchilar": Student.objects.count(), "to'lovlar": Payment.objects.count(), "guruhlar": Group.objects.count()}
     # Bog'lanish tartibida: avval bolalar, keyin ota yozuvlar.
     for model in (
         LedgerEntry, PaymentAttachment, Payment, Refund, GroupTransfer, Expense, CashTransfer, ExpenseRequest,
         SupplierBill, Supplier, ExpenseCategory, Timesheet, Payroll, ImportJob,
+        ExternalSchoolPayment, MyGovRecord, MyGovUpload, ExternalStudent, ExternalSchool,
     ):
         model.objects.all().delete()
     Enrollment.objects.all().delete()

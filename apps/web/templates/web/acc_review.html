@@ -1,0 +1,35 @@
+{% extends "web/base.html" %}
+{% load pul %}
+{% block title %}Yangi o'quvchilar tekshiruvi{% endblock %}
+{% block content %}
+<div class="head"><h1>Yangi o'quvchilar tekshiruvi</h1><a class="btn" href="{% url 'accounting' %}">Orqaga</a></div>
+<section class="card">
+  <form class="title filters" method="get">
+    <div class="tabs">{% for v, l in statuses %}<a href="?status={{ v }}{% if branch %}&branch={{ branch }}{% endif %}" class="{% if v == status %}on{% endif %}">{{ l }}</a>{% endfor %}</div>
+    <input type="hidden" name="status" value="{{ status }}">
+    <label class="muted">Filial <select name="branch" onchange="this.form.submit()"><option value="">Hammasi</option>{% for b in branches %}<option value="{{ b.pk }}" {% if b.pk|stringformat:'s' == branch %}selected{% endif %}>{{ b }}</option>{% endfor %}</select></label>
+  </form>
+  <div class="scroll"><table>
+    <thead><tr><th>O'quvchi</th><th>Guruh / filial</th><th>Hujjatlar</th><th class="num">To'langan</th><th>Qaror</th></tr></thead>
+    <tbody>{% for e in rows %}
+      <tr>
+        <td class="wrap"><a href="{% url 'enrollment' e.pk %}"><b>{{ e.student }}</b></a><br>
+          <span class="muted">JSHSHIR: {{ e.student.pinfl|default:"—" }} · Pasport: {{ e.student.passport|default:"—" }}<br>
+          Tug'ilgan: {{ e.student.birth_date|date:"d.m.Y"|default:"—" }} · Shartnoma: {{ e.contract_number|default:"—" }}{% if e.contract_file %} (<a href="{{ e.contract_file.url }}">fayl</a>){% endif %}<br>
+          Qabul qildi: {{ e.created_by }}, {{ e.date|date:"d.m.Y" }}</span></td>
+        <td>{{ e.group.number }} · {{ e.group.category }}<br><span class="muted">{{ e.group.branch }}</span></td>
+        <td><div class="checks">{% for label, ok in e.checks %}<span class="chk {% if not ok %}no{% endif %}">{% if ok %}✓{% else %}✗{% endif %} {{ label }}</span>{% endfor %}</div></td>
+        <td class="num mono">{{ e.paid|pul }}</td>
+        <td class="wrap">
+          {% if e.review_status != 'pending' %}<span class="badge {% if e.review_status == 'approved' %}ok{% else %}no{% endif %}">{{ e.get_review_status_display }}</span>{% if e.review_comment %} <span class="muted">{{ e.review_comment }}</span>{% endif %}<br>{% endif %}
+          <form method="post" action="{% url 'review-action' e.pk %}" class="row-actions">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <input name="comment" placeholder="Izoh (kutish yoki rad uchun majburiy)">
+            {% if e.review_status != 'approved' %}<button class="btn sm primary" name="decision" value="approved">Tasdiqlash</button>{% endif %}
+            {% if e.review_status != 'held' %}<button class="btn sm" name="decision" value="held">Kutishga</button>{% endif %}
+            {% if e.review_status != 'rejected' %}<button class="btn sm danger" name="decision" value="rejected">Rad etish</button>{% endif %}
+          </form></td>
+      </tr>
+    {% empty %}<tr><td colspan="5" class="empty">Bu ro'yxatda o'quvchi yo'q.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endblock %}

@@ -3,7 +3,7 @@ from django.db import models
 from django.db.models import Sum
 
 from apps.accounts.models import Branch
-from apps.students.models import MONEY, Enrollment
+from apps.students.models import MONEY, Enrollment, ExternalSchool
 
 User = settings.AUTH_USER_MODEL
 
@@ -12,21 +12,27 @@ class CashAccount(models.Model):
     """Kassa yoki hisob. Qoldiq faqat LedgerEntry yig'indisidan hisoblanadi."""
 
     class Kind(models.TextChoices):
-        BRANCH_INCOME = "branch_income", "Filial kirim kassasi"
-        BRANCH_EXPENSE = "branch_expense", "Filial xarajat hisobi"
+        BRANCH_INCOME = "branch_income", "Filial savdo kassasi"
+        BRANCH_EXPENSE = "branch_expense", "Filial xarajat kassasi"
         CENTRAL_CASH = "central_cash", "Markaziy kassa"
         CENTRAL_BANK = "central_bank", "Markaziy bank hisobi"
 
     branch = models.ForeignKey(Branch, verbose_name="Filial", on_delete=models.PROTECT, related_name="cash_accounts")
     kind = models.CharField("Turi", max_length=20, choices=Kind.choices)
     name = models.CharField("Nomi", max_length=120, blank=True)
+    bank_name = models.CharField("Bank", max_length=120, blank=True)
+    account_number = models.CharField("Hisob raqami", max_length=32, blank=True)
 
     class Meta:
         verbose_name = "Kassa / hisob"
         verbose_name_plural = "Kassalar va hisoblar"
-        constraints = [models.UniqueConstraint(fields=["branch", "kind"], name="one_account_kind_per_branch")]
+        # Markazda bir nechta bank hisobi bo'lishi mumkin; qolgan turlar filialda bittadan.
+        constraints = [models.UniqueConstraint(fields=["branch", "kind"], condition=~models.Q(kind="central_bank"),
+                                               name="one_account_kind_per_branch")]
 
     def __str__(self):
+        if self.kind == self.Kind.CENTRAL_BANK and (self.name or self.bank_name):
+            return " · ".join(x for x in (self.name or self.bank_name, self.account_number) if x)
         return self.name or f"{self.branch} — {self.get_kind_display()}"
 
     @property
@@ -99,7 +105,10 @@ class CashTransfer(models.Model):
 
     class Kind(models.TextChoices):
         HANDOVER = "handover", "Filialdan markazga topshirish"
-        EXPENSE_FUNDING = "expense_funding", "Markazdan filialga xarajat puli"
+        COLLECTION = "collection", "Inkassatsiya: bank hisobiga"
+        EXPENSE_FUNDING = "expense_funding", "Markazdan filialga xarajat puli (so'rov bo'yicha)"
+        DEPOSIT = "deposit", "Markazdan filialga oylik xarajat puli"
+        RETURN = "return", "Xarajat qoldig'ini markazga qaytarish"
 
     class Status(models.TextChoices):
         IN_TRANSIT = "in_transit", "Yo'lda"
@@ -138,10 +147,10 @@ class ExpenseCategory(models.Model):
 
 
 class ExpenseRequest(models.Model):
-    """Filial xarajat so'rovi. Har biri bosh direktor tasdig'idan o'tadi (summa chegarasi yo'q)."""
+    """Filialning qo'shimcha pul so'rovi. Har biri bosh buxgalter tasdig'idan o'tadi (summa chegarasi yo'q)."""
 
     class Status(models.TextChoices):
-        PENDING = "pending", "Direktor tasdig'i kutilmoqda"
+        PENDING = "pending", "Buxgalter tasdig'i kutilmoqda"
         APPROVED = "approved", "Tasdiqlandi"
         REJECTED = "rejected", "Rad etildi"
         FUNDED = "funded", "Pul berildi"
@@ -164,10 +173,22 @@ class ExpenseRequest(models.Model):
 
 
 class Supplier(models.Model):
-    """Tashqi xizmatchi: yoqilg'i, ehtiyot qismlar, ta'mir, kommunal va h.k."""
+    """Tashqi haq-qarz tomoni: kommunal, yoqilg'i, ta'mir, ijara, oylik, soliq va h.k."""
+
+    class Kind(models.TextChoices):
+        UTILITIES = "utilities", "Kommunal to'lovlar"
+        FUEL = "fuel", "Yoqilg'i"
+        REPAIR = "repair", "Ta'mirlash"
+        RENT = "rent", "Ijara"
+        SALARY = "salary", "Xodimlar oyligi"
+        TAX = "tax", "Soliqlar"
+        PARTS = "parts", "Ehtiyot qismlar"
+        INTERNET = "internet", "Internet va aloqa"
+        OTHER = "other", "Boshqa"
 
     name = models.CharField("Nomi", max_length=160)
-    service = models.CharField("Xizmat turi", max_length=80)
+    kind = models.CharField("Turi", max_length=16, choices=Kind.choices, default=Kind.OTHER)
+    service = models.CharField("Izoh / xizmat", max_length=80, blank=True)
     phone = models.CharField(max_length=32, blank=True)
     tin = models.CharField("STIR", max_length=12, blank=True)
 
@@ -181,7 +202,7 @@ class Supplier(models.Model):
     @property
     def debt(self):
         billed = self.bills.aggregate(s=Sum("amount"))["s"] or 0
-        paid = self.expenses.aggregate(s=Sum("amount"))["s"] or 0
+        paid = self.expenses.filter(status="approved").aggregate(s=Sum("amount"))["s"] or 0
         return billed - paid
 
 
@@ -199,7 +220,15 @@ class SupplierBill(models.Model):
 
 
 class Expense(models.Model):
-    """Haqiqiy sarf: filial xarajat hisobidan yoki markaziy kassa/bankdan."""
+    """Haqiqiy sarf: filial xarajat hisobidan yoki markaziy kassa/bankdan.
+
+    Yozilganda "tasdiq kutilmoqda" bo'ladi; pul hisobdan faqat bosh buxgalter tasdiqlagach yechiladi.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Buxgalter tasdig'i kutilmoqda"
+        APPROVED = "approved", "Tasdiqlandi"
+        REJECTED = "rejected", "Rad etildi"
 
     account = models.ForeignKey(CashAccount, on_delete=models.PROTECT, related_name="expenses")
     category = models.ForeignKey(ExpenseCategory, on_delete=models.PROTECT, null=True, blank=True)
@@ -209,6 +238,10 @@ class Expense(models.Model):
     receipt = models.FileField(upload_to="expenses/%Y/%m/", blank=True)
     date = models.DateField()
     created_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name="+")
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING, db_index=True)
+    decided_by = models.ForeignKey(User, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_comment = models.CharField(max_length=255, blank=True)
 
     class Meta:
         verbose_name = "Xarajat"
@@ -217,10 +250,10 @@ class Expense(models.Model):
 
 
 class Refund(models.Model):
-    """O'qishni tashlagan o'quvchiga pul qaytarish. Direktor tasdig'i bilan."""
+    """O'qishni tashlagan o'quvchiga pul qaytarish. Bosh buxgalter tasdig'i bilan."""
 
     class Status(models.TextChoices):
-        PENDING = "pending", "Direktor tasdig'i kutilmoqda"
+        PENDING = "pending", "Buxgalter tasdig'i kutilmoqda"
         APPROVED = "approved", "Tasdiqlandi"
         REJECTED = "rejected", "Rad etildi"
         PAID = "paid", "Qaytarildi"
@@ -239,3 +272,20 @@ class Refund(models.Model):
     class Meta:
         verbose_name = "Pul qaytarish"
         verbose_name_plural = "Pul qaytarishlar"
+
+
+class ExternalSchoolPayment(models.Model):
+    """Tashqi avtomaktabdan kelgan to'lov: naqd (markaziy kassa) yoki bank hisobiga."""
+
+    school = models.ForeignKey(ExternalSchool, on_delete=models.PROTECT, related_name="payments")
+    amount = models.DecimalField("Summa", **MONEY)
+    account = models.ForeignKey(CashAccount, verbose_name="Qayerga tushdi", on_delete=models.PROTECT, related_name="+")
+    date = models.DateField("Sana")
+    comment = models.CharField("Izoh", max_length=255, blank=True)
+    created_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Tashqi avtomaktab to'lovi"
+        verbose_name_plural = "Tashqi avtomaktab to'lovlari"
+        ordering = ["-date", "-id"]

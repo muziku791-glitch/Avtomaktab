@@ -39,10 +39,12 @@ def send(chat_id: int, text: str, buttons=None):
         log.exception("Telegram xabari yuborilmadi: chat %s", chat_id)
 
 
-def _recipients(capability: str, branch=None):
-    """Shu huquqqa ega, Telegram'ga ulangan faol xodimlar."""
-    qs = User.objects.filter(is_active=True, telegram_id__isnull=False).filter(
-        models.Q(is_superuser=True) | models.Q(**{f"role__can_{capability}": True}))
+def _recipients(*capabilities: str, branch=None):
+    """Shu huquqlardan biriga ega, Telegram'ga ulangan faol xodimlar."""
+    cond = models.Q(is_superuser=True)
+    for c in capabilities:
+        cond |= models.Q(**{f"role__can_{c}": True})
+    qs = User.objects.filter(is_active=True, telegram_id__isnull=False).filter(cond)
     if branch is not None:
         qs = qs.filter(branch=branch)
     return list(qs.values_list("telegram_id", flat=True))
@@ -73,17 +75,18 @@ def _later(fn):
 
 @_later
 def handover_sent(transfer):
-    text = (f"Filialdan pul yuborildi: {transfer.from_account.branch}\n"
+    text = (f"{transfer.get_kind_display()}: {transfer.from_account.branch}\n"
             f"Summa: {_money(transfer.amount)}\nOlib boruvchi: {transfer.courier or '—'}\n"
             "Pulni sanab, qabul qiling.")
-    for chat in _recipients("central_cash"):
+    for chat in set(_recipients("central_cash", "accounting")):
         send(chat, text, [("Qabul qildim", f"trf:{transfer.pk}:ok")])
 
 
 @_later
 def expense_funded(transfer):
+    purpose = transfer.expense_request.purpose if transfer.expense_request_id else (transfer.comment or "oylik xarajat puli")
     text = (f"Markazdan xarajat puli yuborildi: {_money(transfer.amount)}\n"
-            f"Maqsad: {transfer.expense_request.purpose}\nPulni olganingizda tasdiqlang.")
+            f"Maqsad: {purpose}\nPulni olganingizda tasdiqlang.")
     for chat in _recipients("branch_cash", branch=transfer.to_account.branch):
         send(chat, text, [("Qabul qildim", f"trf:{transfer.pk}:ok")])
 
@@ -134,3 +137,39 @@ def refund_requested(refund):
             f"Summa: {_money(refund.requested_amount)} (to'lagan: {_money(e.paid)})\nSabab: {refund.reason}")
     for chat in _recipients("approve"):
         send(chat, text, [("Tasdiqlash", f"ref:{refund.pk}:ok"), ("Rad etish", f"ref:{refund.pk}:no")])
+
+
+@_later
+def collection_sent(transfer):
+    text = (f"Inkassatsiya: {transfer.from_account.branch} → {transfer.to_account}\n"
+            f"Summa: {_money(transfer.amount)}\nBank ko'chirmasida ko'ringach qabul qiling.")
+    for chat in _recipients("accounting"):
+        send(chat, text, [("Bankka tushdi", f"trf:{transfer.pk}:ok")])
+
+
+@_later
+def expense_pending(expense):
+    where = expense.account.branch
+    text = (f"Xarajat tasdiq kutmoqda: {where}\nSumma: {_money(expense.amount)}\n"
+            f"{expense.category or ''} {expense.comment}".strip() + f"\nYozdi: {expense.created_by}")
+    for chat in _recipients("approve"):
+        send(chat, text, [("Tasdiqlash", f"spd:{expense.pk}:ok"), ("Rad etish", f"spd:{expense.pk}:no")])
+
+
+@_later
+def expense_spend_decided(expense):
+    if not expense.created_by.telegram_id:
+        return
+    ok = expense.status == "approved"
+    send(expense.created_by.telegram_id,
+         f"Xarajat {'TASDIQLANDI' if ok else 'rad etildi'}: {_money(expense.amount)} {expense.comment}"
+         + (f"\nIzoh: {expense.decision_comment}" if expense.decision_comment else ""))
+
+
+@_later
+def enrollment_reviewed(enrollment):
+    if enrollment.review_status == "approved" or not enrollment.created_by.telegram_id:
+        return
+    send(enrollment.created_by.telegram_id,
+         f"{enrollment.student} ({enrollment.group.number}-guruh): {enrollment.get_review_status_display()}.\n"
+         f"Buxgalter izohi: {enrollment.review_comment}")

@@ -1,0 +1,24 @@
+{% extends "web/base.html" %}
+{% block title %}MyGov solishtirish{% endblock %}
+{% block content %}
+<div class="head"><div><h1>MyGov solishtirish</h1><div class="muted">{{ upload.uploaded_at|date:"d.m.Y H:i" }} · {{ upload.uploaded_by }} · <a href="{{ upload.file.url }}">PDF</a></div></div>
+  <div class="filters"><a class="btn" href="{% url 'mygov' %}">Orqaga</a>
+  {% if not upload.applied and matched %}<form method="post">{% csrf_token %}<button class="btn primary">Qo'llash: {{ matched }} ta o'quvchini o'tkazish</button></form>{% endif %}</div></div>
+<div class="card kpis">
+  <div><div class="k">PDF'dagi odamlar</div><div class="v">{{ records|length }}</div></div>
+  <div><div class="k">Bizda topildi</div><div class="v">{{ matched }}</div></div>
+  <div><div class="k">Bizda topilmadi</div><div class="v {% if unmatched %}danger{% endif %}">{{ unmatched }}</div></div>
+</div>
+{% if upload.applied %}<div class="note">Bu yuklama qo'llangan.</div>{% else %}<div class="note warn">Hali hech narsa o'zgarmadi. «Qo'llash» bosilganda mos kelganlarning ismi MyGov'dagidek yoziladi va ular «MyGov'ga yuklanganlar»ga o'tadi; topilmaganlar qizil ro'yxatga tushadi.</div>{% endif %}
+<section class="card scroll"><table>
+  <thead><tr><th>F.I.Sh (MyGov)</th><th>JSHSHIR</th><th>Pasport</th><th>Tug'ilgan</th><th>Sinf</th><th>Toifa</th><th>Tugash</th><th>Bizda</th></tr></thead>
+  <tbody>{% for r in records %}
+    <tr class="{% if r.status == 'unmatched' %}red{% endif %}"><td class="wrap"><b>{{ r.full_name }}</b></td><td class="mono">{{ r.pinfl }}</td><td>{{ r.passport|default:"—" }}</td><td>{{ r.birth_date|date:"d.m.Y"|default:"—" }}</td>
+      <td>{{ r.class_number|default:"—" }}</td><td>{{ r.category|default:"—" }}</td><td>{{ r.end_date|date:"d.m.Y"|default:"—" }}</td>
+      <td class="wrap">{% if r.status == 'unmatched' %}<span class="badge no">Topilmadi</span>
+        {% elif r.status == 'dismissed' %}<span class="badge">Olib tashlangan</span> <span class="muted">{{ r.dismiss_reason }}</span>
+        {% elif r.enrollment %}<a href="{% url 'enrollment' r.enrollment_id %}">{{ r.old_name }}</a> <span class="muted">· {{ r.enrollment.group.number }}, {{ r.enrollment.group.branch }}</span>{% if r.name_changed %}<br><span class="warn">Ism MyGov bo'yicha to'g'rilanadi</span>{% endif %}{% for m in r.mismatches %}<br><span class="danger">{{ m }}</span>{% endfor %}
+        {% else %}{{ r.old_name }} <span class="muted">· {{ r.external_student.school }}</span>{% if r.name_changed %}<br><span class="warn">Ism MyGov bo'yicha to'g'rilanadi</span>{% endif %}{% endif %}</td></tr>
+  {% empty %}<tr><td colspan="8" class="empty">PDF'da JSHSHIR topilmadi.</td></tr>{% endfor %}</tbody>
+</table></section>
+{% endblock %}

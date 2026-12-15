@@ -1,0 +1,35 @@
+{% extends "web/base.html" %}
+{% load pul %}
+{% block title %}Kassa daftari{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Kassa daftari</h1>{% if book %}<div class="muted">{{ book.title }} · {{ book.period }}{% if book.category %} · {{ book.category }}{% endif %}</div>{% endif %}</div>
+  {% if book %}<div class="filters no-print">
+    <a class="btn" href="?{{ query }}&format=xlsx">Excel</a>
+    <a class="btn" href="?{{ query }}&format=pdf">PDF</a>
+    <button class="btn" type="button" onclick="window.print()"><svg class="ic" aria-hidden="true"><use href="#i-print"/></svg>&nbsp;Chop etish</button>
+  </div>{% endif %}</div>
+<form method="get" class="card no-print"><div class="title filters">
+  {% for f in form %}<label class="muted">{{ f.label }} {{ f }}</label>{% endfor %}
+  <button class="btn sm primary">Ko'rsatish</button></div>
+  {% for f in form %}{% for e in f.errors %}<div class="err" style="padding:0 14px 10px;color:var(--danger)">{{ f.label }}: {{ e }}</div>{% endfor %}{% endfor %}
+</form>
+{% if book %}
+<div class="card kpis">
+  {% for b in balances %}<div><div class="k">Hozirgi qoldiq: {% if b.account.kind == 'central_bank' %}{{ b.account }}{% else %}{{ b.account.get_kind_display }}{% endif %}</div><div class="v">{{ b.balance|pul }}</div></div>{% endfor %}
+  <div><div class="k">Davr boshida</div><div class="v">{{ book.opening|pul }}</div></div>
+  <div><div class="k">Kirim</div><div class="v">{{ book.total_in|pul }}</div></div>
+  <div><div class="k">Chiqim</div><div class="v danger">{{ book.total_out|pul }}</div></div>
+  <div><div class="k">Davr oxirida</div><div class="v">{{ book.closing|pul }}</div></div>
+</div>
+<section class="card scroll"><table>
+  <thead><tr><th>Sana</th><th>Kassa</th><th>Turi</th><th>Izoh</th><th class="num">Kirim</th><th class="num">Chiqim</th><th class="num">Qoldiq</th><th>Kim</th></tr></thead>
+  <tbody>
+    <tr><td colspan="6"><b>Boshlang'ich qoldiq</b></td><td class="num mono"><b>{{ book.opening|pul }}</b></td><td></td></tr>
+    {% for r in book.rows %}<tr><td>{{ r.at|date:"d.m.Y H:i" }}</td><td>{% if r.account.kind == 'central_bank' %}{{ r.account }}{% else %}{{ r.account.get_kind_display }}{% endif %}</td><td>{{ r.kind }}</td><td class="wrap">{{ r.text }}</td>
+      <td class="num mono">{% if r.income %}{{ r.income|pul }}{% endif %}</td><td class="num mono danger">{% if r.expense %}{{ r.expense|pul }}{% endif %}</td><td class="num mono">{{ r.balance|pul }}</td><td>{{ r.user }}</td></tr>
+    {% empty %}<tr><td colspan="8" class="empty">Bu davrda yozuv yo'q.</td></tr>{% endfor %}
+    <tr><td colspan="4"><b>Jami / yakuniy qoldiq</b></td><td class="num mono"><b>{{ book.total_in|pul }}</b></td><td class="num mono"><b>{{ book.total_out|pul }}</b></td><td class="num mono"><b>{{ book.closing|pul }}</b></td><td></td></tr>
+  </tbody>
+</table></section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,43 @@
+{% extends "web/base.html" %}
+{% load pul %}
+{% block title %}{{ school }}{% endblock %}
+{% block content %}
+<div class="head"><div><h1>{{ school }}</h1><div class="muted">{{ school.contact }} {{ school.phone }} · bir o'quvchi: {{ school.price_per_student|pul }}</div></div>
+  <div class="filters">{% if can_edit %}<a class="btn" href="{% url 'settings-edit' 'tashqi-maktablar' school.pk %}">Tahrirlash</a>{% endif %}<a class="btn" href="{% url 'receivables' %}">Orqaga</a></div></div>
+<div class="card kpis">
+  <div><div class="k">O'quvchilar</div><div class="v">{{ students|length }}</div></div>
+  <div><div class="k">Hisoblangan</div><div class="v">{{ school.billed|pul }}</div></div>
+  <div><div class="k">To'lagan</div><div class="v">{{ school.paid|pul }}</div></div>
+  <div><div class="k">Qarzi</div><div class="v {% if school.debt > 0 %}danger{% endif %}">{{ school.debt|pul }}</div></div>
+</div>
+<div class="row">
+  <section class="wide" style="display:flex;flex-direction:column;gap:18px">
+    <div class="card scroll">
+      <div class="title"><h2>O'quvchilari</h2></div>
+      <table><thead><tr><th>O'quvchi</th><th>JSHSHIR</th><th>Toifa</th><th>Sana</th><th class="num">Narx</th><th>MyGov</th></tr></thead>
+      <tbody>{% for x in students %}<tr><td>{{ x }} {{ x.middle_name }}</td><td class="mono">{{ x.pinfl }}</td><td>{{ x.category }}</td><td>{{ x.date|date:"d.m.Y" }}</td><td class="num mono">{{ x.price|pul }}</td>
+        <td>{% if x.mygov_at %}<span class="badge ok">Yuklangan{% if x.mygov_class_number %}, sinf {{ x.mygov_class_number }}{% endif %}</span>{% else %}<span class="badge wait">Hali yo'q</span>{% endif %}</td></tr>
+      {% empty %}<tr><td colspan="6" class="empty">O'quvchi yo'q.</td></tr>{% endfor %}</tbody></table>
+    </div>
+    <div class="card scroll">
+      <div class="title"><h2>To'lovlari</h2></div>
+      <table><thead><tr><th>Sana</th><th>Qayerga</th><th class="num">Summa</th><th>Izoh</th></tr></thead>
+      <tbody>{% for p in payments %}<tr><td>{{ p.date|date:"d.m.Y" }}</td><td>{% if p.account.kind == 'central_cash' %}Markaziy kassa{% else %}Bank: {{ p.account }}{% endif %}</td><td class="num mono">{{ p.amount|pul }}</td><td>{{ p.comment }}</td></tr>
+      {% empty %}<tr><td colspan="4" class="empty">To'lov yo'q.</td></tr>{% endfor %}</tbody></table>
+    </div>
+  </section>
+  {% if can_edit %}
+  <section class="narrow">
+    <form method="post" class="card">{% csrf_token %}<input type="hidden" name="action" value="student">
+      <div class="title"><h2>O'quvchi qo'shish</h2></div>
+      <div class="body"><div class="form" style="grid-template-columns:1fr">{% include "web/_form.html" with form=st_form %}</div>
+      <p class="muted">Maktab qarziga shu o'quvchi narxi qo'shiladi. MyGov PDF yuklanganda JSHSHIR bo'yicha tekshiriladi.</p><button class="btn primary">Qo'shish</button></div>
+    </form>
+    <form method="post" class="card">{% csrf_token %}<input type="hidden" name="action" value="pay">
+      <div class="title"><h2>To'lov qabul qilish</h2></div>
+      <div class="body"><div class="form" style="grid-template-columns:1fr">{% include "web/_form.html" with form=pay_form %}</div><br><button class="btn primary">Qabul qilish</button></div>
+    </form>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

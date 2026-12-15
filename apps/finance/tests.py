@@ -20,6 +20,7 @@ class MoneyFlowTests(TestCase):
         self.b2 = Branch.objects.create(name="Filial 2")
         mk = lambda u, role, br: User.objects.create_user(u, password="x", role=role, branch=br)  # noqa: E731
         self.director = mk("dir", Role.default("director"), self.central)
+        self.buh = mk("buh", Role.default("accountant"), self.central)
         self.ccashier = mk("cc", Role.default("central_cashier"), self.central)
         self.cashier1 = mk("k1", Role.default("branch_cashier"), self.b1)
         self.cashier2 = mk("k2", Role.default("branch_cashier"), self.b2)
@@ -69,7 +70,7 @@ class MoneyFlowTests(TestCase):
         with self.assertRaises(PermissionDenied):
             s.send_to_central(branch=self.b1, amount=1, user=self.cashier2)
 
-    def test_expense_needs_director_approval_then_branch_accepts(self):
+    def test_expense_request_needs_accountant_approval_then_branch_accepts(self):
         s.receive_payment(enrollment=self.enr, amount=2_000_000, method=PaymentMethod.CASH, user=self.cashier1)
         s.accept_transfer(transfer=s.send_to_central(branch=self.b1, amount=2_000_000, user=self.cashier1), user=self.ccashier)
         req = s.request_expense(branch=self.b1, amount=500_000, purpose="Yoqilg'i", user=self.cashier1)
@@ -77,14 +78,19 @@ class MoneyFlowTests(TestCase):
             s.fund_expense(request=req, user=self.ccashier)
         with self.assertRaises(PermissionDenied):
             s.decide_expense(request=req, user=self.ccashier, approve=True)
-        s.decide_expense(request=req, user=self.director, approve=True)
+        with self.assertRaises(PermissionDenied):
+            s.decide_expense(request=req, user=self.director, approve=True)
+        s.decide_expense(request=req, user=self.buh, approve=True)
         t = s.fund_expense(request=req, user=self.ccashier)
         with self.assertRaises(PermissionDenied):
             s.accept_transfer(transfer=t, user=self.cashier2)
         s.accept_transfer(transfer=t, user=self.cashier1)
         self.assertEqual(self.bal(self.b1, CashAccount.Kind.BRANCH_EXPENSE), D(500_000))
         self.assertEqual(self.bal(self.central, CashAccount.Kind.CENTRAL_CASH), D(1_500_000))
-        s.record_expense(account=s.get_account(self.b1, CashAccount.Kind.BRANCH_EXPENSE), amount=300_000, user=self.cashier1, date=date.today())
+        x = s.record_expense(account=s.get_account(self.b1, CashAccount.Kind.BRANCH_EXPENSE), amount=300_000, user=self.cashier1, date=date.today())
+        # Pul faqat buxgalter tasdig'idan keyin yechiladi.
+        self.assertEqual(self.bal(self.b1, CashAccount.Kind.BRANCH_EXPENSE), D(500_000))
+        s.decide_spend(expense=x, user=self.buh, approve=True)
         self.assertEqual(self.bal(self.b1, CashAccount.Kind.BRANCH_EXPENSE), D(200_000))
 
     def test_group_transfer_carries_paid_amount(self):
@@ -95,15 +101,114 @@ class MoneyFlowTests(TestCase):
         self.assertEqual(new.debt, D(2_500_000))
         self.assertEqual(self.bal(self.b1, CashAccount.Kind.BRANCH_INCOME), D(2_000_000))
 
-    def test_refund_requires_director_and_comes_from_central(self):
+    def test_refund_requires_accountant_and_comes_from_central(self):
         s.receive_payment(enrollment=self.enr, amount=2_000_000, method=PaymentMethod.CASH, user=self.cashier1)
         s.accept_transfer(transfer=s.send_to_central(branch=self.b1, amount=2_000_000, user=self.cashier1), user=self.ccashier)
         r = s.request_refund(enrollment=self.enr, amount=1_500_000, reason="O'qishni tashladi", user=self.cashier1)
         cash = s.get_account(self.central, CashAccount.Kind.CENTRAL_CASH)
         with self.assertRaises(ValidationError):
             s.pay_refund(refund=r, account=cash, user=self.ccashier)
-        s.decide_refund(refund=r, user=self.director, approve=True, approved_amount=1_200_000)
+        s.decide_refund(refund=r, user=self.buh, approve=True, approved_amount=1_200_000)
         s.pay_refund(refund=r, account=cash, user=self.ccashier)
         self.assertEqual(self.bal(self.central, CashAccount.Kind.CENTRAL_CASH), D(800_000))
         self.enr.refresh_from_db()
         self.assertEqual(self.enr.status, Enrollment.Status.CANCELLED)
+
+
+class NewRulesTests(TestCase):
+    """2026-12-14 talablari: buxgalter tasdig'i, inkassatsiya, oylik xarajat puli, qaytarish, tashqi maktablar."""
+
+    def setUp(self):
+        self.central = Branch.objects.create(name="Markaziy", is_central=True)
+        self.b1 = Branch.objects.create(name="Filial 1")
+        mk = lambda u, role, br: User.objects.create_user(u, password="x", role=role, branch=br)  # noqa: E731
+        self.director = mk("dir", Role.default("director"), self.central)
+        self.buh = mk("buh", Role.default("accountant"), self.central)
+        self.cc = mk("cc", Role.default("central_cashier"), self.central)
+        self.m1 = mk("m1", Role.default("branch_manager"), self.b1)
+        cat = Category.objects.create(code="B")
+        g = Group.objects.create(number="101", branch=self.b1, category=cat, start_date=date(2026, 12, 10), price=4_000_000)
+        self.st = Student.objects.create(last_name="Aliyev", first_name="Vali")
+        self.enr = Enrollment.objects.create(student=self.st, group=g, price=4_000_000, date=date(2026, 12, 6), created_by=self.m1)
+        s.receive_payment(enrollment=self.enr, amount=3_000_000, method=PaymentMethod.CASH, user=self.m1)
+
+    def bal(self, branch, kind):
+        return D(s.get_account(branch, kind).balance)
+
+    def test_debt_drops_immediately_on_cash_payment(self):
+        self.assertEqual(self.enr.debt, D(1_000_000))
+
+    def test_collection_to_chosen_bank_waits_for_accountant(self):
+        bank2 = CashAccount.objects.create(branch=self.central, kind=CashAccount.Kind.CENTRAL_BANK, name="Ikkinchi", account_number="2020")
+        s.get_account(self.central, CashAccount.Kind.CENTRAL_BANK)  # asosiy hisob ham bor
+        t = s.send_to_bank(branch=self.b1, amount=2_000_000, bank_account=bank2, user=self.m1)
+        self.assertEqual(t.kind, CashTransfer.Kind.COLLECTION)
+        self.assertEqual(self.bal(self.b1, CashAccount.Kind.BRANCH_INCOME), D(1_000_000))
+        with self.assertRaises(PermissionDenied):
+            s.accept_transfer(transfer=t, user=self.cc)
+        s.accept_transfer(transfer=t, user=self.buh)
+        self.assertEqual(D(bank2.balance), D(2_000_000))
+
+    def test_handover_can_be_confirmed_by_accountant(self):
+        t = s.send_to_central(branch=self.b1, amount=1_000_000, user=self.m1)
+        s.accept_transfer(transfer=t, user=self.buh)
+        self.assertEqual(self.bal(self.central, CashAccount.Kind.CENTRAL_CASH), D(1_000_000))
+
+    def test_monthly_deposit_spend_with_approval_and_return_leftover(self):
+        s.accept_transfer(transfer=s.send_to_central(branch=self.b1, amount=3_000_000, user=self.m1), user=self.cc)
+        dep = s.send_deposit(branch=self.b1, amount=1_000_000, user=self.cc)
+        self.assertEqual(self.bal(self.b1, CashAccount.Kind.BRANCH_EXPENSE), 0)
+        s.accept_transfer(transfer=dep, user=self.m1)
+        acc = s.get_account(self.b1, CashAccount.Kind.BRANCH_EXPENSE)
+        x = s.record_expense(account=acc, amount=700_000, user=self.m1, date=date.today())
+        # Tasdiq kutayotgan xarajat "band": ortiqcha yozib yoki qaytarib bo'lmaydi.
+        with self.assertRaises(ValidationError):
+            s.record_expense(account=acc, amount=400_000, user=self.m1, date=date.today())
+        with self.assertRaises(ValidationError):
+            s.return_leftover(branch=self.b1, amount=400_000, user=self.m1)
+        with self.assertRaises(PermissionDenied):
+            s.decide_spend(expense=x, user=self.director, approve=True)
+        with self.assertRaises(PermissionDenied):
+            s.decide_spend(expense=x, user=self.m1, approve=True)
+        s.decide_spend(expense=x, user=self.buh, approve=True)
+        self.assertEqual(self.bal(self.b1, CashAccount.Kind.BRANCH_EXPENSE), D(300_000))
+        ret = s.return_leftover(branch=self.b1, amount=300_000, user=self.m1)
+        s.accept_transfer(transfer=ret, user=self.cc)
+        self.assertEqual(self.bal(self.b1, CashAccount.Kind.BRANCH_EXPENSE), 0)
+        self.assertEqual(self.bal(self.central, CashAccount.Kind.CENTRAL_CASH), D(2_300_000))
+
+    def test_rejected_expense_does_not_touch_money(self):
+        s.accept_transfer(transfer=s.send_to_central(branch=self.b1, amount=3_000_000, user=self.m1), user=self.cc)
+        s.accept_transfer(transfer=s.send_deposit(branch=self.b1, amount=500_000, user=self.cc), user=self.m1)
+        x = s.record_expense(account=s.get_account(self.b1, CashAccount.Kind.BRANCH_EXPENSE), amount=500_000, user=self.m1, date=date.today())
+        s.decide_spend(expense=x, user=self.buh, approve=False, comment="Chek yo'q")
+        self.assertEqual(self.bal(self.b1, CashAccount.Kind.BRANCH_EXPENSE), D(500_000))
+
+    def test_enrollment_review(self):
+        from apps.students.models import Enrollment as E
+        self.assertEqual(self.enr.review_status, E.Review.PENDING)
+        self.assertFalse(self.enr.checks_ok)
+        with self.assertRaises(PermissionDenied):
+            s.review_enrollment(enrollment=self.enr, user=self.m1, decision="approved")
+        with self.assertRaises(ValidationError):
+            s.review_enrollment(enrollment=self.enr, user=self.buh, decision="held")
+        s.review_enrollment(enrollment=self.enr, user=self.buh, decision="held", comment="Pasport nusxasi yo'q")
+        self.enr.refresh_from_db()
+        self.assertEqual(self.enr.review_status, E.Review.HELD)
+        s.resubmit_enrollment(enrollment=self.enr, user=self.m1)
+        self.enr.refresh_from_db()
+        self.assertEqual(self.enr.review_status, E.Review.PENDING)
+
+    def test_external_school_debt_and_payment(self):
+        from apps.students.models import ExternalSchool, ExternalStudent
+        school = ExternalSchool.objects.create(name="Hamkor avtomaktab")
+        for i in range(2):
+            ExternalStudent.objects.create(school=school, last_name=f"F{i}", first_name="I", pinfl=f"1234567890123{i}",
+                                           price=school.price_per_student, date=date.today(), created_by=self.buh)
+        self.assertEqual(school.debt, D(3_000_000))
+        bank = s.get_account(self.central, CashAccount.Kind.CENTRAL_BANK)
+        with self.assertRaises(PermissionDenied):
+            s.receive_school_payment(school=school, amount=1_000_000, account=bank, user=self.cc)
+        s.receive_school_payment(school=school, amount=1_000_000, account=bank, user=self.buh)
+        self.assertEqual(school.debt, D(2_000_000))
+        self.assertEqual(D(bank.balance), D(1_000_000))
