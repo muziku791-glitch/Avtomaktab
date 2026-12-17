@@ -7,8 +7,13 @@
 </head>
 <body>
 {% include "web/partials/icons.html" %}
+<header class="topbar">
+  <button class="menu-btn" type="button" aria-label="Menyuni ochish" aria-controls="side-menu" aria-expanded="false" data-menu-toggle><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+  <a class="brand" href="/">{% include "web/partials/logo.html" %}</a>
+</header>
+<div class="side-overlay" data-menu-toggle hidden></div>
 <div class="layout">
-  <nav class="side" aria-label="Asosiy menyu">
+  <nav class="side" id="side-menu" aria-label="Asosiy menyu">
     <a class="brand" href="/">{% include "web/partials/logo.html" %}</a>
     {% with n=request.resolver_match.url_name %}
     {% if can.accounting %}<a href="{% url 'accounting' %}" class="c-acc {% if n == 'accounting' or n == 'review-queue' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>Bosh buxgalter{% if acc_badge %}<span class="cnt">{{ acc_badge }}</span>{% endif %}</a>{% endif %}
@@ -38,5 +43,6 @@
     {% block content %}{% endblock %}
   </main>
 </div>
+<script src="{% static 'web/app.js' %}" defer></script>
 </body>
 </html>
