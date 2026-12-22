@@ -49,6 +49,33 @@ class ImportTests(TestCase):
         self.assertEqual(e.debt, Decimal(2_000_000))
         self.assertEqual(e.date, date(2026, 12, 6))
 
+    def test_imported_students_skip_review_and_get_documents(self):
+        self.job("groups", [["Filial 1", 101, "B", "2026-12-10", 4000000, None]])
+        row = ["Aliyev", "Vali", "", 31234567890123, "", "Filial 1", "101", "S-1", 4000000, 0, 2000000, "06.12.2026", "AA1234567", "01.02.2000"]
+        j = self.job("students", [row])
+        self.assertEqual(j.status, ImportJob.Status.DONE, j.errors)
+        e = Enrollment.objects.get()
+        self.assertEqual(e.review_status, "approved")
+        self.assertEqual((e.student.pinfl, e.student.passport, e.student.birth_date), ("31234567890123", "AA1234567", date(2000, 2, 1)))
+        self.assertEqual(self.job("students", [row[:3] + ["123"] + row[4:]]).status, ImportJob.Status.FAILED)
+
+    def test_old_student_template_still_accepted(self):
+        self.job("groups", [["Filial 1", 101, "B", "2026-12-10", 4000000, None]])
+        wb = Workbook()
+        wb.active.append(TEMPLATES["students"][:12])
+        wb.active.append(["Aliyev", "Vali", "", "", "", "Filial 1", "101", "S-1", 4000000, 0, 0, ""])
+        buf = BytesIO()
+        wb.save(buf)
+        j = run_import(ImportJob.objects.create(kind="students", file=SimpleUploadedFile("x.xlsx", buf.getvalue()), created_by=self.admin))
+        self.assertEqual(j.status, ImportJob.Status.DONE, j.errors)
+
+    def test_bank_balances_with_several_accounts(self):
+        a, b = (CashAccount.objects.create(branch=self.central, kind="central_bank", name=n, account_number=x) for n, x in (("Asosiy", "2020 1"), ("Ikkinchi", "2020 2")))
+        self.assertEqual(self.job("cash_balances", [["Markaziy", "central_bank", 5]]).status, ImportJob.Status.FAILED)
+        j = self.job("cash_balances", [["Markaziy", "central_bank", 5, "asosiy"], ["Markaziy", "central_bank", 7, "20202"]])
+        self.assertEqual(j.status, ImportJob.Status.DONE, j.errors)
+        self.assertEqual((a.balance, b.balance), (5, 7))
+
     def test_any_error_writes_nothing(self):
         Group.objects.create(number="101", branch=self.b1, category_id=None or self._cat(), start_date=date(2026, 12, 10), price=1)
         j = self.job("students", [

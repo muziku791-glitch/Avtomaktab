@@ -5,7 +5,8 @@
 <div class="head"><h1>{{ branch }}</h1>
   <div class="filters"><a class="btn primary" href="{% url 'enroll' %}">+ O'quvchi qabul qilish</a><a class="btn" href="{% url 'students' %}">To'lov olish</a><a class="btn" href="{% url 'expenses' %}">Xarajat yozish</a><a class="btn" href="{% url 'cashbook' %}">Kassa daftari</a></div></div>
 <div class="card kpis">
-  <div><div class="k">Savdo kassasi (o'quvchi pullari)</div><div class="v">{{ income.balance|pul }}</div></div>
+  <div><div class="k">Savdo kassasi (o'quvchi pullari)</div><div class="v">{{ income.balance|pul }}</div>{% if income_sent %}<div class="muted">shundan yuborilgan, tasdiq kutmoqda: <span class="mono warn">{{ income_sent|pul }}</span></div>{% endif %}</div>
+  <div><div class="k">Yuborish mumkin</div><div class="v">{{ income_free|pul }}</div></div>
   <div><div class="k">Xarajat kassasi</div><div class="v">{{ expense.balance|pul }}</div></div>
   <div><div class="k">Xarajatga ishlatish mumkin</div><div class="v">{{ available|pul }}</div></div>
   <div><div class="k">Bugun tushgan naqd</div><div class="v">{{ today_income|pul }}</div></div>

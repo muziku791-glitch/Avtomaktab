@@ -18,7 +18,7 @@
       {% if tab == 'uploaded' %}
         <table><thead><tr><th>O'quvchi</th><th>JSHSHIR</th><th>Sinf raqami</th><th>Toifa</th><th>Instruktor</th><th>Tugash sanasi</th><th>Filial / maktab</th></tr></thead>
         <tbody>{% for e in uploaded %}<tr><td><a href="{% url 'enrollment' e.pk %}">{{ e.student }}</a></td><td class="mono">{{ e.student.pinfl }}</td><td>{{ e.mygov_class_number|default:"—" }}</td>
-          <td>{{ e.mygov_category|default:e.group.category }}</td><td>{{ e.mygov_instructor|default:"—" }}</td><td>{{ e.mygov_end_date|date:"d.m.Y"|default:"—" }}</td><td>{{ e.group.branch }}</td></tr>{% endfor %}
+          <td>{{ e.mygov_category|default:e.group.category }}</td><td>{{ e.instructor_name|default:"—" }}</td><td>{{ e.mygov_end_date|date:"d.m.Y"|default:"—" }}</td><td>{{ e.group.branch }}</td></tr>{% endfor %}
           {% for x in ext_uploaded %}<tr><td>{{ x }}</td><td class="mono">{{ x.pinfl }}</td><td>{{ x.mygov_class_number|default:"—" }}</td><td>{{ x.category }}</td>
           <td>{{ x.mygov_instructor|default:"—" }}</td><td>{{ x.mygov_end_date|date:"d.m.Y"|default:"—" }}</td><td><a href="{% url 'school-detail' x.school_id %}">{{ x.school }}</a> <span class="badge">tashqi</span></td></tr>{% endfor %}
           {% if not uploaded and not ext_uploaded %}<tr><td colspan="7" class="empty">Hali hech kim yo'q. MyGov PDF'ini yuklang.</td></tr>{% endif %}</tbody></table>

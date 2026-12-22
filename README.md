@@ -15,7 +15,8 @@ Reja hujjati: https://claude.ai/artifact/59PMVEiaKrPvvfzNAPjh4W
 - Filialda ikki kassa: **savdo (kirim)** va **xarajat**. Savdo kassasidan xarajat qilib bo'lmaydi: pul markaziy kassaga
   yoki inkassatsiya bilan tanlangan bank hisobiga yuboriladi (bank hisoblari: Sozlamalar → Bank hisoblari).
 - Xarajat kassasiga markaz oylik pul yuboradi; ortgan pulni filial markazga qaytarishi mumkin.
-- Har bir o'tkazma qabul qiluvchi "Qabul qildim" bosmaguncha "yo'lda" holatida turadi. Naqdni markaziy kassir yoki
+- Har bir o'tkazma qabul qiluvchi "Qabul qildim" bosmaguncha "yo'lda" holatida turadi. Savdo puli shu paytgacha
+  filial qoldig'ida ko'rinadi, lekin band: qayta yuborib bo'lmaydi va kassadan faqat qabul qilinganda yechiladi. Naqdni markaziy kassir yoki
   bosh buxgalter, inkassatsiyani faqat bosh buxgalter qabul qiladi.
 - Har bir xarajat, pul so'rovi va pul qaytarish **bosh buxgalter** tasdig'idan o'tadi (summa chegarasi yo'q).
   Yozilgan xarajat puli kassadan faqat tasdiqdan keyin yechiladi; tasdiq kutayotgan summa "band" hisoblanadi.

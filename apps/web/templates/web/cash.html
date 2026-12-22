@@ -4,9 +4,9 @@
 {% block content %}
 <div class="head"><h1>Kassalar va to'lovlar</h1><a class="btn" href="{% url 'cashbook' %}">Kassa daftari</a></div>
 <div class="card scroll"><table>
-  <thead><tr><th>Kassa / hisob</th><th>Filial</th><th class="num">Qoldiq</th></tr></thead>
-  <tbody>{% for a in accounts %}<tr><td>{% if a.kind == 'central_bank' %}{{ a }}{% else %}{{ a.get_kind_display }}{% endif %}</td><td>{{ a.branch }}</td><td class="num mono">{{ a.balance|pul }}</td></tr>
-  {% empty %}<tr><td colspan="3" class="empty">Kassa hali ochilmagan: birinchi to'lov bilan avtomatik ochiladi.</td></tr>{% endfor %}</tbody>
+  <thead><tr><th>Kassa / hisob</th><th>Filial</th><th class="num">Qoldiq</th><th class="num">Yuborilgan, tasdiq kutmoqda</th></tr></thead>
+  <tbody>{% for a in accounts %}<tr><td>{% if a.kind == 'central_bank' %}{{ a }}{% else %}{{ a.get_kind_display }}{% endif %}</td><td>{{ a.branch }}</td><td class="num mono">{{ a.balance|pul }}</td><td class="num mono {% if a.sent %}warn{% endif %}">{% if a.sent %}{{ a.sent|pul }}{% else %}—{% endif %}</td></tr>
+  {% empty %}<tr><td colspan="4" class="empty">Kassa hali ochilmagan: birinchi to'lov bilan avtomatik ochiladi.</td></tr>{% endfor %}</tbody>
 </table></div>
 
 <div class="row">
@@ -60,7 +60,7 @@
     <form method="post" class="card">{% csrf_token %}<input type="hidden" name="action" value="send">
       <div class="title"><h2>Savdo pulini yuborish</h2></div>
       <div class="body"><div class="form" style="grid-template-columns:1fr">{% include "web/_form.html" with form=send_form %}</div>
-      <p class="muted">Markaziy kassaga yoki inkassatsiya bilan bank hisobiga. Pul "yo'lda" turadi va qabul qilingach o'tadi.</p>
+      <p class="muted">Markaziy kassaga yoki inkassatsiya bilan bank hisobiga. Pul tasdiqlanguncha savdo kassasi qoldig'ida turadi, lekin uni qayta yuborib bo'lmaydi.</p>
       <button class="btn primary">Yuborish</button></div>
     </form>
     <form method="post" class="card">{% csrf_token %}<input type="hidden" name="action" value="return">

@@ -119,3 +119,15 @@ class MyGovTests(TestCase):
     def test_manager_cannot_open_mygov(self):
         self.client.force_login(self.k1)
         self.assertEqual(self.client.get(reverse("mygov")).status_code, 403)
+
+    def test_instructor_comes_from_group_teacher(self):
+        from apps.staff.models import Employee
+        g = self.enr.group
+        g.teacher = Employee.objects.create(full_name="Qodirov Bahodir", branch=g.branch, hired_on=date(2026, 1, 1), rate=1)
+        g.save()
+        up = mygov.create_preview(fileobj=SimpleUploadedFile("m.pdf", make_notice_pdf([
+            ["ALIYEV VALI", "31234567890123", "AA1", "01-01-2000"], ["X Y", "51234567890123", "AA2", "01-01-2000"],
+            ["Z W", "61234567890123", "AA3", "01-01-2000"]])), user=self.buh)
+        mygov.apply_upload(upload=up, user=self.buh)
+        self.client.force_login(self.buh)
+        self.assertContains(self.client.get(reverse("mygov")), "Qodirov Bahodir")

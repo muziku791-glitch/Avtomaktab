@@ -5,7 +5,8 @@ Qoidalar:
 - Filial kirim kassasidan faqat markazga topshirish mumkin (xarajat yo'q).
 - Naqd to'lov filial kassasiga; karta/terminal/o'tkazma markaziy bank hisobiga, markaz tasdig'idan keyin.
 - Filial savdo (kirim) pulini markaziy kassaga yoki inkassatsiya bilan tanlangan bank hisobiga yuboradi;
-  bosh buxgalter (naqdni markaziy kassir ham) qabul qilmaguncha pul "yo'lda" turadi.
+  bosh buxgalter (naqdni markaziy kassir ham) qabul qilmaguncha pul savdo kassasi qoldig'ida turadi,
+  lekin "band": uni qayta yuborib bo'lmaydi. Kassadan faqat qabul qilinganda yechiladi.
 - Xarajat kassasiga markaz oylik pul yuboradi, filial qabul qiladi; ortgan pulni markazga qaytarish mumkin.
 - Har bir xarajat, pul so'rovi va pul qaytarish bosh buxgalter tasdig'idan o'tadi (summa chegarasi yo'q).
   Xarajat puli hisobdan faqat tasdiqdan keyin yechiladi.
@@ -91,9 +92,34 @@ def pending_expenses_total(account: CashAccount) -> Decimal:
     return Expense.objects.filter(account=account, status=Expense.Status.PENDING).aggregate(s=Sum("amount"))["s"] or Decimal(0)
 
 
+# Bu turlarda pul qabul qilinmaguncha yuborgan kassaning qoldig'ida turadi.
+HELD_KINDS = (CashTransfer.Kind.HANDOVER, CashTransfer.Kind.COLLECTION)
+
+
+def sent_total(account: CashAccount) -> Decimal:
+    """Yuborilgan, lekin hali tasdiqlanmagan savdo puli: qoldiqda turibdi, ammo band."""
+    return CashTransfer.objects.filter(
+        from_account=account, status=CashTransfer.Status.IN_TRANSIT, kind__in=HELD_KINDS,
+    ).aggregate(s=Sum("amount"))["s"] or Decimal(0)
+
+
 def available_balance(account: CashAccount) -> Decimal:
-    """Qoldiqdan tasdiq kutayotgan xarajatlar ayirilgan summa: shuncha pulni ishlatish mumkin."""
-    return Decimal(account.balance) - pending_expenses_total(account)
+    """Qoldiqdan tasdiq kutayotgan xarajat va yuborilgan savdo puli ayirilgan summa: shuncha pulni ishlatish mumkin."""
+    return Decimal(account.balance) - pending_expenses_total(account) - sent_total(account)
+
+
+def _require_sendable(source: CashAccount, amount: Decimal):
+    _locked_balance(source)
+    if available_balance(source) < amount:
+        raise ValidationError("Kassada buncha bo'sh pul yo'q (yuborilgan, lekin hali tasdiqlanmagan pul ham hisobga olinadi).")
+
+
+def _debited(transfer: CashTransfer) -> Decimal:
+    """Shu o'tkazma bo'yicha yuborgan kassadan jurnalda yechilgan summa."""
+    net = LedgerEntry.objects.filter(
+        account=transfer.from_account, doc_type=transfer._meta.model_name, doc_id=transfer.pk,
+    ).aggregate(s=Sum("amount"))["s"] or Decimal(0)
+    return -net
 
 
 def central_branch() -> Branch:
@@ -160,15 +186,13 @@ def send_to_central(*, branch: Branch, amount, user, courier="", comment="") -> 
     _require_branch(user, branch)
     amount = _positive(amount)
     source = get_account(branch, CashAccount.Kind.BRANCH_INCOME)
-    if _locked_balance(source) < amount:
-        raise ValidationError("Kassada buncha pul yo'q.")
+    _require_sendable(source, amount)
     transfer = CashTransfer.objects.create(
         kind=CashTransfer.Kind.HANDOVER,
         from_account=source,
         to_account=get_account(central_branch(), CashAccount.Kind.CENTRAL_CASH),
         amount=amount, courier=courier, comment=comment, sent_by=user,
     )
-    _post(source, -amount, transfer, user, "Markazga topshirildi (yo'lda)")
     notify.handover_sent(transfer)
     return transfer
 
@@ -202,13 +226,11 @@ def send_to_bank(*, branch: Branch, amount, bank_account: CashAccount, user, cou
     if bank_account.kind != CashAccount.Kind.CENTRAL_BANK:
         raise ValidationError("Bank hisobini tanlang.")
     source = get_account(branch, CashAccount.Kind.BRANCH_INCOME)
-    if _locked_balance(source) < amount:
-        raise ValidationError("Kassada buncha pul yo'q.")
+    _require_sendable(source, amount)
     transfer = CashTransfer.objects.create(
         kind=CashTransfer.Kind.COLLECTION, from_account=source, to_account=bank_account,
         amount=amount, courier=courier, comment=comment, sent_by=user,
     )
-    _post(source, -amount, transfer, user, f"Inkassatsiya: {bank_account} (yo'lda)")
     notify.collection_sent(transfer)
     return transfer
 
@@ -271,6 +293,11 @@ def accept_transfer(*, transfer: CashTransfer, user, received_amount=None, comme
     if comment:
         transfer.comment = comment
     transfer.save()
+    # Savdo puli yuborilganda emas, shu yerda yechiladi; qolgan turlar yuborilganda yechilgan.
+    remaining = transfer.amount - _debited(transfer)
+    if remaining > 0:
+        _locked_balance(transfer.from_account)
+        _post(transfer.from_account, -remaining, transfer, user, "O'tkazma qabul qilindi, kassadan yechildi")
     _post(transfer.to_account, received, transfer, user, "O'tkazma qabul qilindi")
     shortage = transfer.amount - received
     if shortage:
@@ -292,7 +319,9 @@ def reject_transfer(*, transfer: CashTransfer, user, comment="") -> CashTransfer
     transfer.accepted_by = user
     transfer.accepted_at = timezone.now()
     transfer.save()
-    _post(transfer.from_account, transfer.amount, transfer, user, "O'tkazma rad etildi, pul qaytdi")
+    debited = _debited(transfer)
+    if debited > 0:
+        _post(transfer.from_account, debited, transfer, user, "O'tkazma rad etildi, pul qaytdi")
     notify.transfer_closed(transfer)
     return transfer
 
@@ -403,6 +432,10 @@ def transfer_to_group(*, enrollment: Enrollment, new_group, user, price=None, di
     enrollment = Enrollment.objects.select_for_update().get(pk=enrollment.pk)
     if enrollment.status != Enrollment.Status.ACTIVE:
         raise ValidationError("Shartnoma faol emas.")
+    if open_refunds_total(enrollment):
+        raise ValidationError("Bu o'quvchida yopilmagan pul qaytarish so'rovi bor. Avval u hal bo'lsin.")
+    # Bank tasdig'ini kutayotgan to'lovlar yangi shartnomaga ko'chadi: tasdiqlangach yangi qarz kamayadi.
+    pending = list(enrollment.payments.select_for_update().filter(status=Payment.Status.PENDING).values_list("pk", flat=True))
     paid = enrollment.paid
     date = date or timezone.localdate()
     new = Enrollment.objects.create(
@@ -410,10 +443,19 @@ def transfer_to_group(*, enrollment: Enrollment, new_group, user, price=None, di
         price=new_group.price if price is None else price, discount=discount,
         date=date, carried_over=paid, created_by=user,
     )
+    Payment.objects.filter(pk__in=pending).update(enrollment=new)
     GroupTransfer.objects.create(from_enrollment=enrollment, to_enrollment=new, amount=paid, date=date, created_by=user)
     enrollment.status = Enrollment.Status.TRANSFERRED
     enrollment.save(update_fields=["status"])
     return new
+
+
+def open_refunds_total(enrollment: Enrollment, exclude=None) -> Decimal:
+    """So'ralgan yoki tasdiqlangan, lekin hali berilmagan qaytarishlar summasi."""
+    qs = enrollment.refunds.filter(status__in=[Refund.Status.PENDING, Refund.Status.APPROVED])
+    if exclude is not None:
+        qs = qs.exclude(pk=exclude.pk)
+    return sum((r.requested_amount if r.approved_amount is None else r.approved_amount for r in qs), Decimal(0))
 
 
 @transaction.atomic
@@ -421,6 +463,11 @@ def request_refund(*, enrollment: Enrollment, amount, reason: str, user) -> Refu
     _require(user, "payments")
     _require_branch(user, enrollment.group.branch)
     amount = _positive(amount)
+    enrollment = Enrollment.objects.select_for_update().get(pk=enrollment.pk)
+    if enrollment.status != Enrollment.Status.ACTIVE:
+        raise ValidationError("Shartnoma faol emas.")
+    if open_refunds_total(enrollment):
+        raise ValidationError("Bu o'quvchi uchun pul qaytarish so'rovi allaqachon yuborilgan.")
     if amount > enrollment.paid:
         raise ValidationError("Qaytariladigan summa to'langan summadan katta.")
     refund = Refund.objects.create(enrollment=enrollment, requested_amount=amount, reason=reason, requested_by=user)
@@ -436,8 +483,13 @@ def decide_refund(*, refund: Refund, user, approve: bool, approved_amount=None) 
         raise ValidationError("So'rov allaqachon ko'rib chiqilgan.")
     refund.decided_by = user
     if approve:
+        amount = _positive(refund.requested_amount if approved_amount is None else approved_amount)
+        enrollment = Enrollment.objects.select_for_update().get(pk=refund.enrollment_id)
+        others = sum((r.approved_amount for r in enrollment.refunds.filter(status=Refund.Status.APPROVED)), Decimal(0))
+        if amount > enrollment.paid - others:
+            raise ValidationError("Summa o'quvchi to'lagan puldan katta yoki bu pul boshqa so'rov bilan qaytarilgan.")
         refund.status = Refund.Status.APPROVED
-        refund.approved_amount = refund.requested_amount if approved_amount is None else Decimal(approved_amount)
+        refund.approved_amount = amount
     else:
         refund.status = Refund.Status.REJECTED
     refund.save()
@@ -452,6 +504,9 @@ def pay_refund(*, refund: Refund, account: CashAccount, user) -> Refund:
     refund = Refund.objects.select_for_update().get(pk=refund.pk)
     if refund.status != Refund.Status.APPROVED:
         raise ValidationError("Qaytarish buxgalter tomonidan tasdiqlanmagan.")
+    enrollment = Enrollment.objects.select_for_update().get(pk=refund.enrollment_id)
+    if refund.approved_amount > enrollment.paid:
+        raise ValidationError("Bu o'quvchining puli allaqachon qaytarilgan yoki boshqa guruhga o'tkazilgan.")
     if _locked_balance(account) < refund.approved_amount:
         raise ValidationError("Hisobda yetarli pul yo'q.")
     refund.status = Refund.Status.PAID
@@ -459,7 +514,6 @@ def pay_refund(*, refund: Refund, account: CashAccount, user) -> Refund:
     refund.paid_by = user
     refund.save()
     _post(account, -refund.approved_amount, refund, user, "O'quvchiga pul qaytarildi")
-    enrollment = refund.enrollment
     enrollment.status = Enrollment.Status.CANCELLED
     enrollment.save(update_fields=["status"])
     return refund
