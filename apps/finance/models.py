@@ -109,6 +109,8 @@ class CashTransfer(models.Model):
         EXPENSE_FUNDING = "expense_funding", "Markazdan filialga xarajat puli (so'rov bo'yicha)"
         DEPOSIT = "deposit", "Markazdan filialga oylik xarajat puli"
         RETURN = "return", "Xarajat qoldig'ini markazga qaytarish"
+        BANK_DEPOSIT = "bank_deposit", "Markaziy kassadan bankka topshirish"
+        BANK_WITHDRAW = "bank_withdraw", "Bankdan naqd olish"
 
     class Status(models.TextChoices):
         IN_TRANSIT = "in_transit", "Yo'lda"
@@ -133,6 +135,34 @@ class CashTransfer(models.Model):
         verbose_name = "Pul o'tkazmasi"
         verbose_name_plural = "Pul o'tkazmalari"
         ordering = ["-sent_at"]
+
+    @property
+    def to_bank(self) -> bool:
+        return self.to_account.kind == CashAccount.Kind.CENTRAL_BANK
+
+    @property
+    def from_label(self) -> str:
+        return self._label(self.from_account)
+
+    @property
+    def to_label(self) -> str:
+        return self._label(self.to_account)
+
+    def _label(self, account) -> str:
+        if account.kind == CashAccount.Kind.CENTRAL_BANK:
+            return str(account)
+        if self.kind in (self.Kind.BANK_DEPOSIT, self.Kind.BANK_WITHDRAW):
+            return "Markaziy kassa"
+        return str(account.branch)
+
+    @property
+    def waiting_label(self) -> str:
+        """Kimdan tasdiq kutilmoqda."""
+        if self.to_bank:
+            return "Buxgalter bankda tekshirmoqda"
+        if self.kind in (self.Kind.DEPOSIT, self.Kind.EXPENSE_FUNDING):
+            return "Filial qabul qilishi kerak"
+        return "Markaziy kassir qabul qilishi kerak"
 
 
 class ExpenseCategory(models.Model):
@@ -233,6 +263,8 @@ class Expense(models.Model):
     account = models.ForeignKey(CashAccount, on_delete=models.PROTECT, related_name="expenses")
     category = models.ForeignKey(ExpenseCategory, on_delete=models.PROTECT, null=True, blank=True)
     supplier = models.ForeignKey(Supplier, on_delete=models.PROTECT, null=True, blank=True, related_name="expenses")
+    # Markaz to'lagan, lekin aniq filialga tegishli xarajat (masalan, filial ijarasi): filiallar solishtiruvi uchun.
+    for_branch = models.ForeignKey(Branch, verbose_name="Qaysi filial uchun", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     amount = models.DecimalField(**MONEY)
     comment = models.CharField(max_length=255, blank=True)
     receipt = models.FileField(upload_to="expenses/%Y/%m/", blank=True)
@@ -247,6 +279,16 @@ class Expense(models.Model):
         verbose_name = "Xarajat"
         verbose_name_plural = "Xarajatlar"
         ordering = ["-date"]
+
+    @property
+    def source_label(self) -> str:
+        """Pul qayerdan chiqadi: filial, markaziy kassa yoki bank hisobi."""
+        K = CashAccount.Kind
+        if self.account.kind == K.CENTRAL_BANK:
+            text = f"Bank: {self.account}"
+        else:
+            text = "Markaziy kassa" if self.account.kind == K.CENTRAL_CASH else str(self.account.branch)
+        return f"{text} ({self.for_branch} uchun)" if self.for_branch_id else text
 
 
 class Refund(models.Model):

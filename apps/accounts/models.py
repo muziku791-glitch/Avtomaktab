@@ -44,7 +44,7 @@ CAPABILITIES = [
 # Tizim o'rnatilganda yaratiladigan rollar. Keyin sozlamalarda o'zgartirish va yangisini qo'shish mumkin.
 DEFAULT_ROLES = {
     "director": ("Bosh direktor", ["all_branches", "reports", "staff", "import_data", "settings"]),
-    "central_cashier": ("Markaziy kassir", ["all_branches", "reports", "central_cash", "payments"]),
+    "central_cashier": ("Markaziy kassir", ["all_branches", "central_cash", "payments"]),
     "accountant": ("Bosh buxgalter", ["all_branches", "reports", "approve", "accounting", "staff", "import_data"]),
     "branch_manager": ("Filial menejeri", ["payments", "branch_cash"]),
     "branch_cashier": ("Filial kassiri", ["payments", "branch_cash"]),
@@ -98,7 +98,9 @@ class User(AbstractUser):
     def can(self, capability: str) -> bool:
         if not self.is_active:
             return False
-        if self.is_superuser:
+        # Roli bor foydalanuvchi faqat o'z roli huquqida ishlaydi (direktor faqat ko'radi, tasdiqlamaydi).
+        # Bosh hisob Sozlamalardan chiqib qolmasligi uchun "settings" unda doim bor.
+        if self.is_superuser and (not self.role_id or capability == "settings"):
             return True
         return bool(self.role_id and getattr(self.role, f"can_{capability}", False))
 

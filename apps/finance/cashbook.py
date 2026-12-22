@@ -68,8 +68,7 @@ def _describe(entries):
             text = " · ".join(v for v in (x.comment, x.supplier.name if x.supplier else "") if v) or "Xarajat"
         elif e.doc_type == "cashtransfer" and e.doc_id in transfers:
             t = transfers[e.doc_id]
-            dest = t.to_account if t.to_account.kind == CashAccount.Kind.CENTRAL_BANK else t.to_account.branch
-            text = f"{t.from_account.branch} → {dest}" + (f". {t.comment}" if t.comment else "")
+            text = f"{t.from_label} → {t.to_label}" + (f". {t.comment}" if t.comment else "")
             if e.amount > 0 and e.account_id == t.from_account_id:
                 text += " (rad etildi, pul qaytdi)" if t.status == CashTransfer.Status.REJECTED else " (tasdiqlanguncha kassada)"
             kind = t.get_kind_display()

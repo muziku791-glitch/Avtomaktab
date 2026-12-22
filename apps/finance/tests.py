@@ -292,3 +292,54 @@ class MoneySafetyTests(TestCase):
         yes = s.record_expense(account=acc, amount=200_000, user=self.m1, date=date.today())
         s.decide_spend(expense=yes, user=self.buh, approve=True)
         self.assertIn("Bugungi xarajat: 200 000 so'm", build_report())
+
+    def test_central_cash_to_bank_and_back(self):
+        cash = s.get_account(self.central, CashAccount.Kind.CENTRAL_CASH)
+        bank = s.get_account(self.central, CashAccount.Kind.CENTRAL_BANK)
+        s._post(cash, D(1_000_000), self.enr, self.cc)
+        with self.assertRaises(PermissionDenied):
+            s.central_to_bank(amount=1, bank_account=bank, user=self.m1)
+        t = s.central_to_bank(amount=700_000, bank_account=bank, user=self.cc)
+        self.assertEqual(D(cash.balance), D(1_000_000))
+        with self.assertRaises(ValidationError):  # band pul filialga yuborilmaydi
+            s.send_deposit(branch=self.b1, amount=400_000, user=self.cc)
+        with self.assertRaises(PermissionDenied):
+            s.accept_transfer(transfer=t, user=self.cc)
+        s.accept_transfer(transfer=t, user=self.buh)
+        self.assertEqual((D(cash.balance), D(bank.balance)), (D(300_000), D(700_000)))
+        with self.assertRaises(PermissionDenied):
+            s.bank_to_central(amount=1, bank_account=bank, user=self.cc)
+        w = s.bank_to_central(amount=500_000, bank_account=bank, user=self.buh)
+        with self.assertRaises(PermissionDenied):
+            s.accept_transfer(transfer=w, user=self.buh)
+        s.reject_transfer(transfer=w, user=self.cc)
+        self.assertEqual((D(cash.balance), D(bank.balance)), (D(300_000), D(700_000)))
+
+    def test_period_summary(self):
+        from .reports import period_summary
+        today = date.today()
+        cash = s.get_account(self.central, CashAccount.Kind.CENTRAL_CASH)
+        s.accept_transfer(transfer=s.send_to_central(branch=self.b1, amount=2_000_000, user=self.m1), user=self.cc)
+        x = s.record_expense(account=cash, amount=400_000, user=self.cc, date=today)
+        s.decide_spend(expense=x, user=self.buh, approve=True)
+        r = s.request_refund(enrollment=self.enr, amount=500_000, reason="x", user=self.m1)
+        s.pay_refund(refund=s.decide_refund(refund=r, user=self.buh, approve=True), account=cash, user=self.cc)
+        from django.utils import timezone
+        d = timezone.localdate()
+        t = period_summary(d, d)
+        rows = {x["branch"]: x for x in t["rows"]}
+        self.assertEqual((rows[self.b1]["income"], rows[self.central]["expense"], t["total"]["profit"]), (2_500_000, 400_000, 2_100_000))
+
+    def test_group_transfer_keeps_review_and_documents(self):
+        g2 = Group.objects.create(number="102", branch=self.b1, category=self.enr.group.category, start_date=date(2027, 1, 10), price=1)
+        self.enr.contract_number = "15"
+        self.enr.save()
+        s.review_enrollment(enrollment=self.enr, user=self.buh, decision="approved")
+        new = s.transfer_to_group(enrollment=self.enr, new_group=g2, user=self.m1)
+        self.assertEqual((new.review_status, new.contract_number, new.reviewed_by), ("approved", "15", self.buh))
+
+    def test_director_with_superuser_flag_gets_no_approval_messages(self):
+        from . import notify
+        User.objects.filter(pk=self.director.pk).update(is_superuser=True, telegram_id=77)
+        User.objects.filter(pk=self.buh.pk).update(telegram_id=88)
+        self.assertEqual(notify._recipients("approve"), [88])

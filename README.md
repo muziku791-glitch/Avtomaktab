@@ -24,6 +24,8 @@ Reja hujjati: https://claude.ai/artifact/59PMVEiaKrPvvfzNAPjh4W
   tasdiqlash, kutishga qo'yish yoki rad etish (izoh bilan); menejer tuzatib qayta yuboradi.
 - MyGov PDF'i JSHSHIR bo'yicha solishtiriladi (`apps/students/mygov.py`): mos kelganlarning ismi MyGov bo'yicha
   to'g'rilanadi, bizda topilmaganlar qizil ro'yxatda turadi.
+- Markaziy kassadan bankka topshirishni kassir yozadi, buxgalter tasdiqlaydi; bankdan naqd olishni buxgalter yozadi,
+  kassir tasdiqlaydi. Bank hisobidan xarajatni (soliq, ijara, kommunal) bosh buxgalter yozadi.
 - Guruhga o'tkazishda to'langan summa yangi shartnomaga o'tadi, kassalarda pul harakatlanmaydi.
 
 ## Tuzilma
@@ -58,13 +60,14 @@ Railway: [deploy/RAILWAY.md](deploy/RAILWAY.md). O'z server: [deploy/QOLLANMA.md
 
 | Manzil | Oyna |
 | --- | --- |
-| `/` | Direktor paneli: kassa va bank qoldig'i, yo'ldagi pul, guruhlar qarzi, tasdiqlar, xizmatchilarga qarz |
+| `/` | Direktor paneli (faqat ko'rish): bugungi tushum va xarajat, qoldiqlar, oylik foyda, filiallar solishtiruvi, qarzlar |
 | `/oquvchilar/` | O'quvchilar ro'yxati, qidiruv, qarzdorlar |
 | `/oquvchilar/yangi/` | O'quvchi qabul qilish va birinchi to'lov |
 | `/shartnoma/<id>/` | To'lov qabul qilish, boshqa guruhga o'tkazish, pul qaytarish so'rovi |
 | `/kassalar/` | Kassalar, markazga topshirish, "Qabul qildim", bank to'lovlarini tasdiqlash |
 | `/xarajatlar/` | Xarajat yozish, buxgalter tasdig'i, qo'shimcha pul so'rovi |
 | `/buxgalter/` | Bosh buxgalter oynasi: tasdiqlar, yangi o'quvchilar tekshiruvi |
+| `/markaz/` | Markaziy kassir oynasi: kelgan pulni qabul qilish, filialga va o'quvchiga pul berish, bankka topshirish |
 | `/filial/` | Filial menejeri oynasi: ikki kassa qoldig'i, yo'ldagi pul, qaytarilgan o'quvchilar |
 | `/kassa-daftari/` | Kassa daftari: sana va xarajat turi filtri, Excel, PDF, chop etish |
 | `/mygov/` | MyGov PDF yuklash, MyGov'ga yuklanganlar, bizda topilmaganlar |

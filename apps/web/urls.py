@@ -20,6 +20,7 @@ urlpatterns = [
     path("xarajatlar/", views.expenses, name="expenses"),
     path("xarajat-sorovi/<int:pk>/", views.expense_action, name="expense-action"),
     path("xarajat/<int:pk>/", views.spend_action, name="spend-action"),
+    path("markaz/", views.central_home, name="central-home"),
     path("filial/", acc.branch_home, name="branch-home"),
     path("kassa-daftari/", acc.cashbook_view, name="cashbook"),
     path("buxgalter/", acc.accounting_home, name="accounting"),

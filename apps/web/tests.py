@@ -32,7 +32,7 @@ class WebFlowTests(TestCase):
     def test_pages_render_for_every_role(self):
         matrix = {
             self.director: ("dashboard", "students", "cash", "expenses", "settings", "timesheet", "imports"),
-            self.cc: ("dashboard", "students", "enroll", "cash", "expenses"),
+            self.cc: ("central-home", "students", "enroll", "cash", "expenses"),
             self.k1: ("branch-home", "students", "enroll", "cash", "cashbook", "expenses"),
             self.buh: ("accounting", "review-queue", "mygov", "receivables", "cashbook", "dashboard", "students", "cash", "expenses"),
         }
@@ -201,6 +201,53 @@ class WebFlowTests(TestCase):
             self.login(self.director)
             self.assertEqual(self.client.get(path).status_code, 200)
 
+    def test_central_cashier_has_own_window_and_sees_only_own_cash(self):
+        get_account(self.b1, CashAccount.Kind.BRANCH_INCOME)
+        self.login(self.cc)
+        self.assertRedirects(self.client.get(reverse("dashboard")), reverse("central-home"))
+        self.assertEqual([a.kind for a in self.client.get(reverse("cash")).context["accounts"]], ["central_cash"])
+        self.assertEqual(self.client.get(reverse("receivables")).status_code, 403)
+
+    def test_bank_moves_and_bank_expense_through_web(self):
+        from apps.finance.models import Expense
+        from apps.finance.services import _post
+        cash = get_account(self.central, CashAccount.Kind.CENTRAL_CASH)
+        bank = CashAccount.objects.create(branch=self.central, kind=CashAccount.Kind.CENTRAL_BANK, name="Asosiy")
+        _post(cash, Decimal(1_000_000), self.g101, self.cc)
+        self.login(self.cc)
+        self.client.post(reverse("cash"), {"action": "to_bank", "tob-bank": bank.pk, "tob-amount": "800000"})
+        t = CashTransfer.objects.get()
+        self.assertContains(self.client.get(reverse("central-home")), "Buxgalter bankda tekshirmoqda")
+        self.login(self.buh)
+        self.assertContains(self.client.get(reverse("accounting")), "Bankka tushdi")
+        self.client.post(reverse("transfer-action", args=[t.pk]), {"action": "accept"})
+        self.assertEqual((cash.balance, bank.balance), (200_000, 800_000))
+        self.client.post(reverse("expenses"), {"action": "spend", "exp-account": bank.pk, "exp-for_branch": self.b1.pk,
+                                               "exp-amount": "300000", "exp-comment": "Ijara"})
+        x = Expense.objects.get()
+        self.assertEqual((x.account, x.for_branch), (bank, self.b1))
+        self.assertContains(self.client.get(reverse("expenses")), "Bank: Asosiy (Filial 1 uchun)")
+        self.client.post(reverse("spend-action", args=[x.pk]), {"action": "approve"})
+        self.assertEqual(bank.balance, 500_000)
+        self.client.post(reverse("cash"), {"action": "from_bank", "frb-bank": bank.pk, "frb-amount": "100000"})
+        w = CashTransfer.objects.get(kind="bank_withdraw")
+        self.login(self.cc)
+        # Markaziy kassir bank hisobidan xarajat yoza olmaydi.
+        self.client.post(reverse("expenses"), {"action": "spend", "exp-account": bank.pk, "exp-amount": "1000"})
+        self.assertEqual(Expense.objects.count(), 1)
+        self.client.post(reverse("transfer-action", args=[w.pk]), {"action": "accept", "next": reverse("central-home")})
+        self.assertEqual((cash.balance, bank.balance), (300_000, 400_000))
+        self.assertContains(self.client.get(reverse("cashbook")), "Asosiy → Markaziy kassa")
+
+        self.login(self.director)
+        r = self.client.get(reverse("dashboard"))
+        rows = {x["branch"]: x for x in r.context["month"]["rows"]}
+        self.assertEqual(rows[self.b1]["expense"], 300_000)
+        self.assertEqual(r.context["today"]["profit"], -300_000)  # kassa ↔ bank o'tkazmasi foydaga kirmaydi
+        self.assertNotContains(r, 'value="approve"')
+        self.assertEqual(self.client.get(reverse("dashboard") + "?oy=2020-01").context["month"]["total"]["expense"], 0)
+        self.assertEqual(self.client.get(reverse("dashboard") + "?oy=xato").status_code, 200)
+
     def test_sent_money_is_shown_on_branch_page(self):
         self.login(self.k1)
         self.client.post(reverse("enroll"), {"last_name": "A", "first_name": "B", "group": self.g101.pk,
@@ -283,7 +330,9 @@ class FirstRunTests(TestCase):
                                                      "password": "juda-kuchli-1", "central_name": "Markaziy ofis"})
         self.assertRedirects(r, reverse("settings"))
         u = User.objects.get(username="rahbar")
-        self.assertTrue(u.can("settings") and u.can("approve"))
+        # Direktor sozlaydi va ko'radi, lekin tasdiqlamaydi.
+        self.assertTrue(u.can("settings") and u.can("reports"))
+        self.assertFalse(u.can("approve") or u.can("central_cash"))
         self.assertTrue(Branch.objects.get(is_central=True))
         # ikkinchi marta ochilmaydi
         self.client.logout()
