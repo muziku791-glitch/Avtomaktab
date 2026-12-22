@@ -34,6 +34,8 @@ def _need_any(user, *caps):
 
 
 def _scope(user):
+    if not user.sees_all_branches and not user.branch_id:
+        raise PermissionDenied
     return None if user.sees_all_branches else user.branch
 
 
@@ -249,6 +251,9 @@ def cash(request):
             "enrollment__student", "enrollment__group", "branch").prefetch_related("attachments")
 
     is_branch = user.can("branch_cash") and user.branch_id is not None and not user.branch.is_central
+    accounts = list(accounts)
+    for a in accounts:
+        a.sent = services.sent_total(a) if a.kind == CashAccount.Kind.BRANCH_INCOME else 0
     send_form = SendMoneyForm(prefix="snd")
     return_form = ReturnForm(prefix="ret")
     deposit_form = DepositForm(prefix="dep")

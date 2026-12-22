@@ -28,6 +28,8 @@ def group_debts(branch=None):
 
 def dashboard(branch=None):
     accounts = CashAccount.objects.select_related("branch")
+    if branch:
+        accounts = accounts.filter(branch=branch)
     in_transit = CashTransfer.objects.filter(status=CashTransfer.Status.IN_TRANSIT).aggregate(s=Sum("amount"))["s"] or 0
     debts = group_debts(branch)
     return {

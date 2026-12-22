@@ -116,7 +116,7 @@ def mygov_page(request):
             return redirect("mygov-preview", pk=upload.pk)
     tab = request.GET.get("tab", "uploaded")
     q = request.GET.get("q", "").strip()
-    uploaded = Enrollment.objects.filter(mygov_at__isnull=False).select_related("student", "group__branch").order_by("-mygov_at")
+    uploaded = Enrollment.objects.filter(mygov_at__isnull=False).select_related("student", "group__branch", "group__teacher").order_by("-mygov_at")
     waiting = Enrollment.objects.filter(mygov_at__isnull=True, review_status=Enrollment.Review.APPROVED,
                                         status=Enrollment.Status.ACTIVE).select_related("student", "group__branch")
     ext_uploaded = ExternalStudent.objects.filter(mygov_at__isnull=False).select_related("school")
@@ -245,6 +245,7 @@ def branch_home(request):
     today = timezone.localdate()
     return render(request, "web/branch_home.html", {
         "branch": branch, "income": income, "expense": expense,
+        "income_sent": services.sent_total(income), "income_free": services.available_balance(income),
         "available": services.available_balance(expense), "pending_total": services.pending_expenses_total(expense),
         "transfers": transfers,
         "fix_needed": Enrollment.objects.filter(group__branch=branch, review_status__in=[Enrollment.Review.HELD, Enrollment.Review.REJECTED]).select_related("student", "group"),

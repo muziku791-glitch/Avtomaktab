@@ -8,15 +8,16 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
+from django.utils import timezone
 from openpyxl import load_workbook
 
 from apps.accounts.models import Branch
 from apps.finance.models import CashAccount, LedgerEntry, Supplier, SupplierBill
 from apps.staff.models import Employee
-from apps.students.models import Category, Enrollment, Group, Student
+from apps.students.models import Category, Enrollment, Group, Student, valid_pinfl
 
 from .models import ImportJob
-from .templates_xlsx import TEMPLATES
+from .templates_xlsx import OPTIONAL_TAIL, TEMPLATES
 
 
 class RowError(Exception):
@@ -120,15 +121,39 @@ def _row_students(r, user):
     if paid > price - discount:
         raise RowError("To'langan summa shartnoma summasidan katta")
     pinfl = _text(r[3])
+    if pinfl and not valid_pinfl(pinfl):
+        raise RowError(f"JSHSHIR 14 ta raqam bo'lishi kerak: {pinfl}")
+    passport, birth_date = _text(r[12]), _date(r[13], "Tug'ilgan sana", required=False)
     student = Student.objects.filter(pinfl=pinfl).first() if pinfl else None
     if not student:
-        student = Student.objects.create(last_name=last, first_name=first, middle_name=_text(r[2]), pinfl=pinfl, phone=_text(r[4]))
+        student = Student.objects.create(last_name=last, first_name=first, middle_name=_text(r[2]), pinfl=pinfl, phone=_text(r[4]),
+                                         passport=passport, birth_date=birth_date)
+    elif (passport and not student.passport) or (birth_date and not student.birth_date):
+        student.passport = student.passport or passport
+        student.birth_date = student.birth_date or birth_date
+        student.save(update_fields=["passport", "birth_date"])
     # Eski to'lovlar pul jurnaliga yozilmaydi (u pullar avval kassaga tushib bo'lgan),
     # faqat shartnomadagi "oldingi to'lov" sifatida qarzni kamaytiradi.
     Enrollment.objects.create(
         student=student, group=group, contract_number=_text(r[7]), price=price, discount=discount,
         carried_over=paid, date=_date(r[11], "Shartnoma sanasi", required=False) or group.start_date, created_by=user,
+        # Eski o'quvchilar allaqachon qabul qilingan: buxgalter tekshiruviga tushmaydi.
+        review_status=Enrollment.Review.APPROVED, review_comment="Excel'dan yuklangan", reviewed_by=user, reviewed_at=timezone.now(),
     )
+
+
+def _bank_account(branch, wanted) -> CashAccount:
+    """Bank hisobi nomi yoki raqami bo'yicha. Hisob bitta bo'lsa, ko'rsatish shart emas."""
+    banks = list(CashAccount.objects.filter(branch=branch, kind=CashAccount.Kind.CENTRAL_BANK).order_by("id"))
+    if wanted:
+        key = wanted.replace(" ", "").lower()
+        found = [b for b in banks if key in (b.name.replace(" ", "").lower(), b.account_number.replace(" ", "").lower())]
+        if len(found) == 1:
+            return found[0]
+        raise RowError(f"Bank hisobi {'bir nechta' if found else 'topilmadi'}: {wanted} (Sozlamalar → Bank hisoblari)")
+    if len(banks) > 1:
+        raise RowError("Bank hisobi bir nechta: oxirgi ustunda hisob nomi yoki raqamini yozing")
+    return banks[0] if banks else CashAccount.objects.create(branch=branch, kind=CashAccount.Kind.CENTRAL_BANK)
 
 
 def _row_cash_balances(r, user, job):
@@ -138,7 +163,10 @@ def _row_cash_balances(r, user, job):
     if not kind:
         raise RowError(f"Kassa turi noto'g'ri: {r[1]}")
     amount = _money(r[2], "Qoldiq")
-    account, _ = CashAccount.objects.get_or_create(branch=branch, kind=kind)
+    if kind == CashAccount.Kind.CENTRAL_BANK:
+        account = _bank_account(branch, _text(r[3]))
+    else:
+        account, _ = CashAccount.objects.get_or_create(branch=branch, kind=kind)
     if account.entries.exists():
         raise RowError(f"{account}: bu kassada allaqachon harakat bor, boshlang'ich qoldiq faqat bo'sh kassaga yoziladi")
     if amount:
@@ -175,7 +203,11 @@ def run_import(job: ImportJob) -> ImportJob:
         job.save()
         return job
     rows = list(wb.active.iter_rows(values_only=True))
-    if not rows or [_text(c) for c in rows[0][:expected]] != TEMPLATES[job.kind]:
+    header = [_text(c) for c in rows[0][:expected]] if rows else []
+    while header and not header[-1]:
+        header.pop()
+    old = TEMPLATES[job.kind][:expected - OPTIONAL_TAIL.get(job.kind, 0)]
+    if header not in (TEMPLATES[job.kind], old):
         job.status, job.errors = ImportJob.Status.FAILED, ["Sarlavha qatori shablonga mos emas. Shablonni qayta yuklab oling."]
         job.save()
         return job

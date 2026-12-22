@@ -58,10 +58,16 @@ class MoneyFlowTests(TestCase):
     def test_handover_is_in_transit_until_central_accepts(self):
         s.receive_payment(enrollment=self.enr, amount=2_000_000, method=PaymentMethod.CASH, user=self.cashier1)
         t = s.send_to_central(branch=self.b1, amount=2_000_000, user=self.cashier1)
-        self.assertEqual(self.bal(self.b1, CashAccount.Kind.BRANCH_INCOME), 0)
+        # Tasdiqlanguncha pul savdo kassasi qoldig'ida turadi, lekin band.
+        acc = s.get_account(self.b1, CashAccount.Kind.BRANCH_INCOME)
+        self.assertEqual(self.bal(self.b1, CashAccount.Kind.BRANCH_INCOME), D(2_000_000))
+        self.assertEqual(s.available_balance(acc), 0)
+        with self.assertRaises(ValidationError):
+            s.send_to_central(branch=self.b1, amount=1, user=self.cashier1)
         self.assertEqual(self.bal(self.central, CashAccount.Kind.CENTRAL_CASH), 0)
         self.assertEqual(t.status, CashTransfer.Status.IN_TRANSIT)
         s.accept_transfer(transfer=t, user=self.ccashier)
+        self.assertEqual(self.bal(self.b1, CashAccount.Kind.BRANCH_INCOME), 0)
         self.assertEqual(self.bal(self.central, CashAccount.Kind.CENTRAL_CASH), D(2_000_000))
 
     def test_cannot_hand_over_more_than_balance_or_other_branch(self):
@@ -143,10 +149,11 @@ class NewRulesTests(TestCase):
         s.get_account(self.central, CashAccount.Kind.CENTRAL_BANK)  # asosiy hisob ham bor
         t = s.send_to_bank(branch=self.b1, amount=2_000_000, bank_account=bank2, user=self.m1)
         self.assertEqual(t.kind, CashTransfer.Kind.COLLECTION)
-        self.assertEqual(self.bal(self.b1, CashAccount.Kind.BRANCH_INCOME), D(1_000_000))
+        self.assertEqual(self.bal(self.b1, CashAccount.Kind.BRANCH_INCOME), D(3_000_000))
         with self.assertRaises(PermissionDenied):
             s.accept_transfer(transfer=t, user=self.cc)
         s.accept_transfer(transfer=t, user=self.buh)
+        self.assertEqual(self.bal(self.b1, CashAccount.Kind.BRANCH_INCOME), D(1_000_000))
         self.assertEqual(D(bank2.balance), D(2_000_000))
 
     def test_handover_can_be_confirmed_by_accountant(self):
@@ -212,3 +219,76 @@ class NewRulesTests(TestCase):
         s.receive_school_payment(school=school, amount=1_000_000, account=bank, user=self.buh)
         self.assertEqual(school.debt, D(2_000_000))
         self.assertEqual(D(bank.balance), D(1_000_000))
+
+
+class MoneySafetyTests(TestCase):
+    """2026-12-22: topilgan xatolar qaytmasligi uchun."""
+
+    setUp = NewRulesTests.setUp
+    bal = NewRulesTests.bal
+
+    def test_rejected_and_legacy_transfers_keep_balance_right(self):
+        t = s.send_to_central(branch=self.b1, amount=1_000_000, user=self.m1)
+        s.reject_transfer(transfer=t, user=self.buh)
+        self.assertEqual(self.bal(self.b1, CashAccount.Kind.BRANCH_INCOME), D(3_000_000))
+        # Eski qoida bilan yuborilgan (darhol yechilgan) o'tkazma ikki marta yechilmaydi.
+        for approve, left in ((False, 3_000_000), (True, 2_000_000)):
+            t = s.send_to_central(branch=self.b1, amount=1_000_000, user=self.m1)
+            s._post(t.from_account, D(-1_000_000), t, self.m1)
+            (s.accept_transfer if approve else s.reject_transfer)(transfer=t, user=self.buh)
+            self.assertEqual(self.bal(self.b1, CashAccount.Kind.BRANCH_INCOME), D(left))
+
+    def test_migration_restores_money_already_in_transit(self):
+        import importlib
+
+        from django.apps import apps
+        t = s.send_to_central(branch=self.b1, amount=1_000_000, user=self.m1)
+        s._post(t.from_account, D(-1_000_000), t, self.m1)
+        mod = importlib.import_module("apps.finance.migrations.0004_yuborilgan_savdo_puli_qoldiqda")
+        mod.restore_in_transit(apps, None)
+        mod.restore_in_transit(apps, None)
+        self.assertEqual(self.bal(self.b1, CashAccount.Kind.BRANCH_INCOME), D(3_000_000))
+        s.accept_transfer(transfer=t, user=self.buh)
+        self.assertEqual(self.bal(self.b1, CashAccount.Kind.BRANCH_INCOME), D(2_000_000))
+
+    def test_refund_cannot_be_paid_twice(self):
+        from .models import Refund
+        s.accept_transfer(transfer=s.send_to_central(branch=self.b1, amount=3_000_000, user=self.m1), user=self.cc)
+        cash = s.get_account(self.central, CashAccount.Kind.CENTRAL_CASH)
+        s._post(cash, D(9_000_000), self.enr, self.cc)
+        r1 = s.request_refund(enrollment=self.enr, amount=3_000_000, reason="x", user=self.m1)
+        with self.assertRaises(ValidationError):
+            s.request_refund(enrollment=self.enr, amount=1, reason="x", user=self.m1)
+        # Eskidan qolgan ikkinchi so'rov.
+        r2 = Refund.objects.create(enrollment=self.enr, requested_amount=3_000_000, reason="y", requested_by=self.m1)
+        s.decide_refund(refund=r1, user=self.buh, approve=True)
+        with self.assertRaises(ValidationError):
+            s.decide_refund(refund=r2, user=self.buh, approve=True)
+        Refund.objects.filter(pk=r2.pk).update(status="approved", approved_amount=3_000_000)
+        s.pay_refund(refund=r1, account=cash, user=self.cc)
+        with self.assertRaises(ValidationError):
+            s.pay_refund(refund=r2, account=cash, user=self.cc)
+        self.assertEqual(D(cash.balance), D(9_000_000))
+
+    def test_refund_approved_amount_cannot_exceed_paid(self):
+        r = s.request_refund(enrollment=self.enr, amount=1_000_000, reason="x", user=self.m1)
+        with self.assertRaises(ValidationError):
+            s.decide_refund(refund=r, user=self.buh, approve=True, approved_amount=5_000_000)
+
+    def test_pending_bank_payment_follows_student_to_new_group(self):
+        g2 = Group.objects.create(number="102", branch=self.b1, category=self.enr.group.category, start_date=date(2027, 1, 10), price=4_000_000)
+        p = s.receive_payment(enrollment=self.enr, amount=500_000, method=PaymentMethod.CARD, user=self.m1)
+        new = s.transfer_to_group(enrollment=self.enr, new_group=g2, user=self.m1)
+        self.assertEqual(new.debt, D(1_000_000))
+        s.confirm_bank_payment(payment=p, user=self.buh)
+        self.assertEqual(new.debt, D(500_000))
+
+    def test_daily_report_counts_only_approved_expense(self):
+        from .management.commands.daily_report import build_report
+        acc = s.get_account(self.b1, CashAccount.Kind.BRANCH_EXPENSE)
+        s._post(acc, D(900_000), self.enr, self.m1)
+        no = s.record_expense(account=acc, amount=300_000, user=self.m1, date=date.today())
+        s.decide_spend(expense=no, user=self.buh, approve=False)
+        yes = s.record_expense(account=acc, amount=200_000, user=self.m1, date=date.today())
+        s.decide_spend(expense=yes, user=self.buh, approve=True)
+        self.assertIn("Bugungi xarajat: 200 000 so'm", build_report())

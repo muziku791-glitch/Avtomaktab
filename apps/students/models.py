@@ -118,6 +118,11 @@ class Enrollment(models.Model):
         return f"{self.student} → {self.group.number}"
 
     @property
+    def instructor_name(self) -> str:
+        """MyGov PDF'ida instruktor bo'lmaydi: guruh ustozi olinadi."""
+        return self.mygov_instructor or (self.group.teacher.full_name if self.group.teacher_id else "")
+
+    @property
     def total_due(self) -> Decimal:
         return self.price - self.discount
 

@@ -168,6 +168,48 @@ class WebFlowTests(TestCase):
         self.client.post(reverse("transfer-action", args=[dep.pk]), {"action": "accept", "next": reverse("branch-home")})
         self.assertEqual(get_account(self.b1, CashAccount.Kind.BRANCH_EXPENSE).balance, Decimal(400_000))
 
+    def test_uploaded_files_only_for_allowed_staff(self):
+        import tempfile
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        with tempfile.TemporaryDirectory() as d, self.settings(MEDIA_ROOT=d, DEBUG=False):
+            self.login(self.k1)
+            for name in ("s.pdf", "s.html"):
+                self.client.post(reverse("enroll"), {
+                    "last_name": name, "first_name": "B", "group": self.g101.pk, "method": "cash", "discount": "0",
+                    "contract_file": SimpleUploadedFile(name, b"%PDF-1")})
+            url = Enrollment.objects.get(student__last_name="s.pdf").contract_file.url
+            html = Enrollment.objects.get(student__last_name="s.html").contract_file.url
+            for user, code in ((self.k1, 200), (self.buh, 200), (self.k2, 403)):
+                self.login(user)
+                r = self.client.get(url)
+                self.assertEqual(r.status_code, code, user)
+                r.close()
+            self.login(self.buh)
+            r = self.client.get(html)
+            self.assertIn("attachment", r["Content-Disposition"])
+            r.close()
+            self.assertEqual(self.client.get("/media/../config/settings.py").status_code, 404)
+            self.client.logout()
+            self.assertEqual(self.client.get(url).status_code, 302)
+
+    def test_api_closed_for_branch_staff(self):
+        for path in ("/api/dashboard/", "/api/group-debts/"):
+            self.login(self.k1)
+            self.assertEqual(self.client.get(path).status_code, 403)
+            self.login(self.director)
+            self.assertEqual(self.client.get(path).status_code, 200)
+
+    def test_sent_money_is_shown_on_branch_page(self):
+        self.login(self.k1)
+        self.client.post(reverse("enroll"), {"last_name": "A", "first_name": "B", "group": self.g101.pk,
+                                             "first_payment": "2000000", "method": "cash", "discount": "0"})
+        self.client.post(reverse("cash"), {"action": "send", "snd-destination": "central", "snd-amount": "500000"})
+        r = self.client.get(reverse("branch-home"))
+        self.assertEqual((r.context["income"].balance, r.context["income_sent"], r.context["income_free"]), (2_000_000, 500_000, 1_500_000))
+        self.assertContains(r, "Yuborish mumkin")
+        self.assertContains(self.client.get(reverse("cash")), "Yuborilgan, tasdiq kutmoqda")
+
 
 class SettingsTests(TestCase):
     def setUp(self):

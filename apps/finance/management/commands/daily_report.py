@@ -13,6 +13,7 @@ from django.utils import timezone
 from apps.finance import notify
 from apps.finance.models import CashAccount, CashTransfer, Expense, Payment
 from apps.finance.reports import dashboard
+from apps.finance.services import HELD_KINDS, available_balance
 
 
 def build_report(today=None) -> str:
@@ -24,7 +25,8 @@ def build_report(today=None) -> str:
     lines.append(f"Bugungi kirim: {m(income.aggregate(s=Sum('amount'))['s'] or 0)} ({income.count()} ta to'lov)")
     for b in income.values("branch__name").annotate(s=Sum("amount")).order_by("branch__name"):
         lines.append(f"  {b['branch__name']}: {m(b['s'])}")
-    spent = Expense.objects.filter(date=today).aggregate(s=Sum("amount"))["s"] or 0
+    # Faqat bugun tasdiqlangan, ya'ni kassadan haqiqatan chiqqan xarajat.
+    spent = Expense.objects.filter(status=Expense.Status.APPROVED, decided_at__date=today).aggregate(s=Sum("amount"))["s"] or 0
     lines += [f"Bugungi xarajat: {m(spent)}", ""]
     for a in d["accounts"]:
         lines.append(f"{a['name']}: {m(a['balance'])}")
@@ -45,14 +47,15 @@ def undelivered_cash_alerts(today):
     limit = settings.UNDELIVERED_CASH_ALERT_DAYS
     out = []
     for acc in CashAccount.objects.filter(kind=CashAccount.Kind.BRANCH_INCOME).select_related("branch"):
-        if acc.balance <= 0:
+        amount = available_balance(acc)  # yuborilgan, tasdiq kutayotgan pul topshirilgan hisoblanadi
+        if amount <= 0:
             continue
-        last = CashTransfer.objects.filter(from_account=acc, kind=CashTransfer.Kind.HANDOVER).aggregate(t=Max("sent_at"))["t"]
+        last = CashTransfer.objects.filter(from_account=acc, kind__in=HELD_KINDS).aggregate(t=Max("sent_at"))["t"]
         first_money = acc.entries.filter(amount__gt=0).order_by("created_at").values_list("created_at", flat=True).first()
         since = last or first_money
         if since and timezone.localdate(since) <= today - timedelta(days=limit):
-            out.append(f"  {acc.branch}: {notify._money(acc.balance)}, oxirgi topshirish: {timezone.localdate(last):%d.%m.%Y}" if last
-                       else f"  {acc.branch}: {notify._money(acc.balance)}, hali topshirilmagan")
+            out.append(f"  {acc.branch}: {notify._money(amount)}, oxirgi topshirish: {timezone.localdate(last):%d.%m.%Y}" if last
+                       else f"  {acc.branch}: {notify._money(amount)}, hali topshirilmagan")
     return out
 
 

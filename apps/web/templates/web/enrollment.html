@@ -11,7 +11,7 @@
 {% elif e.review_status == 'pending' %}
 <div class="note warn">Hujjatlar bosh buxgalter tekshiruvida.</div>
 {% elif e.mygov_at %}
-<div class="note">MyGov'ga yuklangan: sinf {{ e.mygov_class_number|default:"—" }}, toifa {{ e.mygov_category|default:e.group.category }}, instruktor {{ e.mygov_instructor|default:"—" }}, tugash {{ e.mygov_end_date|date:"d.m.Y"|default:"—" }}.</div>
+<div class="note">MyGov'ga yuklangan: sinf {{ e.mygov_class_number|default:"—" }}, toifa {{ e.mygov_category|default:e.group.category }}, instruktor {{ e.instructor_name|default:"—" }}, tugash {{ e.mygov_end_date|date:"d.m.Y"|default:"—" }}.</div>
 {% endif %}
 <div class="card kpis">
   <div><div class="k">Shartnoma</div><div class="v">{{ e.total_due|pul }}</div></div>

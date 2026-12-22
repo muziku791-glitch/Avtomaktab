@@ -71,7 +71,7 @@ def _describe(entries):
             dest = t.to_account if t.to_account.kind == CashAccount.Kind.CENTRAL_BANK else t.to_account.branch
             text = f"{t.from_account.branch} → {dest}" + (f". {t.comment}" if t.comment else "")
             if e.amount > 0 and e.account_id == t.from_account_id:
-                text += " (rad etildi, pul qaytdi)"
+                text += " (rad etildi, pul qaytdi)" if t.status == CashTransfer.Status.REJECTED else " (tasdiqlanguncha kassada)"
             kind = t.get_kind_display()
         elif e.doc_type == "refund" and e.doc_id in refunds:
             kind, text = "Pul qaytarish", str(refunds[e.doc_id].enrollment.student)

@@ -332,7 +332,7 @@ class _Loader:
             if day.weekday() == 5:  # shanba: filiallar markazga topshiradi
                 for bi, b in enumerate(self.branches):
                     acc = services.get_account(b, CashAccount.Kind.BRANCH_INCOME)
-                    amount = (Decimal(acc.balance) * Decimal("0.9") / 100_000).quantize(Decimal(1), rounding="ROUND_FLOOR") * 100_000
+                    amount = (services.available_balance(acc) * Decimal("0.9") / 100_000).quantize(Decimal(1), rounding="ROUND_FLOOR") * 100_000
                     if amount <= 0:
                         continue
                     last_week = (self.today - day).days < 7
