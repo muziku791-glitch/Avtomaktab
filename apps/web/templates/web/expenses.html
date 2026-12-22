@@ -16,7 +16,7 @@
       <div class="title"><h2>Tasdiq kutayotgan xarajatlar</h2>{% if not is_approver %}<span class="muted">Bosh buxgalter tasdiqlagach kassadan yechiladi</span>{% endif %}</div>
       <table><thead><tr><th>Sana</th><th>Kassa</th><th>Turi / izoh</th><th class="num">Summa</th><th>Yozdi</th></tr></thead>
       <tbody>{% for x in pending_spends %}
-        <tr><td>{{ x.date|date:"d.m.Y" }}</td><td>{{ x.account.branch }}</td>
+        <tr><td>{{ x.date|date:"d.m.Y" }}</td><td>{{ x.source_label }}</td>
           <td class="wrap">{% if x.category %}<b>{{ x.category }}</b> {% endif %}{{ x.comment }}{% if x.supplier %} <span class="muted">· {{ x.supplier }}</span>{% endif %}{% if x.receipt %} · <a href="{{ x.receipt.url }}">chek</a>{% endif %}
             {% if is_approver %}<form method="post" action="{% url 'spend-action' x.pk %}" class="row-actions">{% csrf_token %}
               <input name="comment" placeholder="Izoh (ixtiyoriy)">
@@ -44,7 +44,7 @@
       <div class="title"><h2>Ko'rib chiqilgan xarajatlar</h2></div>
       <table><thead><tr><th>Sana</th><th>Kassa</th><th>Turi / izoh</th><th class="num">Summa</th><th>Holat</th></tr></thead>
       <tbody>{% for x in spends %}
-        <tr><td>{{ x.date|date:"d.m.Y" }}</td><td>{{ x.account.branch }}</td>
+        <tr><td>{{ x.date|date:"d.m.Y" }}</td><td>{{ x.source_label }}</td>
           <td class="wrap">{% if x.category %}<b>{{ x.category }}</b> {% endif %}{{ x.comment }}{% if x.supplier %} <span class="muted">· {{ x.supplier }}</span>{% endif %}{% if x.decision_comment %}<br><span class="muted">Buxgalter: {{ x.decision_comment }}</span>{% endif %}</td>
           <td class="num mono">{{ x.amount|pul }}</td>
           <td><span class="badge {% if x.status == 'approved' %}ok{% else %}no{% endif %}">{{ x.get_status_display }}</span></td></tr>
@@ -56,7 +56,7 @@
     <form method="post" enctype="multipart/form-data" class="card">{% csrf_token %}<input type="hidden" name="action" value="spend">
       <div class="title"><h2>Xarajat yozish</h2></div>
       <div class="body"><div class="form" style="grid-template-columns:1fr">{% include "web/_form.html" with form=exp_form %}</div>
-      <p class="muted">{% if is_branch %}Filial xarajat kassasidan{% else %}Markaziy kassadan{% endif %} bosh buxgalter tasdiqlagach yechiladi. Savdo (o'quvchi to'lovlari) kassasidan xarajat qilinmaydi.</p><button class="btn primary">Yozish</button></div>
+      <p class="muted">{% if is_branch %}Pul filial xarajat kassasidan{% elif can_spend_bank %}Pul tanlangan kassa yoki bank hisobidan{% else %}Pul markaziy kassadan{% endif %} bosh buxgalter tasdiqlagach yechiladi. Savdo (o'quvchi to'lovlari) kassasidan xarajat qilinmaydi.</p><button class="btn primary">Yozish</button></div>
     </form>
     {% endif %}
     {% if is_branch %}

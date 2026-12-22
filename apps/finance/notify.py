@@ -41,7 +41,7 @@ def send(chat_id: int, text: str, buttons=None):
 
 def _recipients(*capabilities: str, branch=None):
     """Shu huquqlardan biriga ega, Telegram'ga ulangan faol xodimlar."""
-    cond = models.Q(is_superuser=True)
+    cond = models.Q(is_superuser=True, role__isnull=True)
     for c in capabilities:
         cond |= models.Q(**{f"role__can_{c}": True})
     qs = User.objects.filter(is_active=True, telegram_id__isnull=False).filter(cond)
@@ -75,7 +75,7 @@ def _later(fn):
 
 @_later
 def handover_sent(transfer):
-    text = (f"{transfer.get_kind_display()}: {transfer.from_account.branch}\n"
+    text = (f"{transfer.get_kind_display()}: {transfer.from_label}\n"
             f"Summa: {_money(transfer.amount)}\nOlib boruvchi: {transfer.courier or '—'}\n"
             "Pulni sanab, qabul qiling.")
     for chat in set(_recipients("central_cash", "accounting")):
@@ -148,8 +148,24 @@ def collection_sent(transfer):
 
 
 @_later
+def bank_deposit_sent(transfer):
+    text = (f"Markaziy kassadan bankka: {transfer.to_account}\nSumma: {_money(transfer.amount)}\n"
+            "Bank ko'chirmasida ko'ringach tasdiqlang.")
+    for chat in _recipients("accounting"):
+        send(chat, text, [("Bankka tushdi", f"trf:{transfer.pk}:ok")])
+
+
+@_later
+def bank_withdraw_sent(transfer):
+    text = (f"Bankdan naqd olish: {transfer.from_account}\nSumma: {_money(transfer.amount)}\n"
+            "Naqd pul qo'lingizga tekkach tasdiqlang.")
+    for chat in _recipients("central_cash"):
+        send(chat, text, [("Qabul qildim", f"trf:{transfer.pk}:ok")])
+
+
+@_later
 def expense_pending(expense):
-    where = expense.account.branch
+    where = expense.source_label
     text = (f"Xarajat tasdiq kutmoqda: {where}\nSumma: {_money(expense.amount)}\n"
             f"{expense.category or ''} {expense.comment}".strip() + f"\nYozdi: {expense.created_by}")
     for chat in _recipients("approve"):

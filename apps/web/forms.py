@@ -7,6 +7,10 @@ from apps.students.models import Group, valid_pinfl
 DATE = forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
 
 
+def _central_label(a):
+    return "Markaziy kassa (naqd)" if a.kind == CashAccount.Kind.CENTRAL_CASH else f"Bank: {a}"
+
+
 def _check_pinfl(value):
     value = (value or "").strip()
     if value and not valid_pinfl(value):
@@ -89,6 +93,19 @@ class ExpenseForm(forms.Form):
     comment = forms.CharField(label="Izoh", max_length=255, required=False)
     receipt = forms.FileField(label="Chek rasmi", required=False)
 
+    def __init__(self, *args, accounts=None, **kwargs):
+        """accounts — markaz xodimi uchun: pul qayerdan to'lanadi (markaziy kassa yoki bank hisobi)."""
+        super().__init__(*args, **kwargs)
+        if accounts is None:
+            return
+        extra = {
+            "account": forms.ModelChoiceField(label="Qayerdan to'lanadi", queryset=accounts, empty_label=None),
+            "for_branch": forms.ModelChoiceField(label="Qaysi filial uchun (umumiy bo'lsa bo'sh qoldiring)", required=False,
+                                                 queryset=Branch.objects.filter(is_central=False, is_active=True)),
+        }
+        extra["account"].label_from_instance = _central_label
+        self.fields = {**extra, **self.fields}
+
 
 class StudentDocsForm(forms.Form):
     """Buxgalter kamchilik topganda menejer o'quvchi ma'lumotini tuzatadi."""
@@ -130,6 +147,15 @@ class DepositForm(forms.Form):
     branch = forms.ModelChoiceField(label="Filial", queryset=Branch.objects.filter(is_central=False, is_active=True))
     amount = forms.DecimalField(label="Summa", min_value=1)
     comment = forms.CharField(label="Izoh", max_length=255, required=False, initial="Oylik xarajat puli")
+
+
+class BankMoveForm(forms.Form):
+    """Markaziy kassa ↔ bank hisobi."""
+
+    bank = forms.ModelChoiceField(label="Bank hisobi", queryset=CashAccount.objects.filter(kind=CashAccount.Kind.CENTRAL_BANK).order_by("id"))
+    amount = forms.DecimalField(label="Summa", min_value=1)
+    courier = forms.CharField(label="Kim olib boradi", max_length=120, required=False)
+    comment = forms.CharField(label="Izoh", max_length=255, required=False)
 
 
 class CashbookFilter(forms.Form):
@@ -191,5 +217,4 @@ class SchoolPaymentForm(forms.Form):
         super().__init__(*args, **kwargs)
         qs = CashAccount.objects.filter(branch__is_central=True, kind__in=[CashAccount.Kind.CENTRAL_CASH, CashAccount.Kind.CENTRAL_BANK]).order_by("kind", "id")
         self.fields["account"].queryset = qs
-        self.fields["account"].label_from_instance = (
-            lambda a: "Markaziy kassa (naqd)" if a.kind == CashAccount.Kind.CENTRAL_CASH else f"Bank: {a}")
+        self.fields["account"].label_from_instance = _central_label

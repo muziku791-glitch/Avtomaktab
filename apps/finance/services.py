@@ -7,6 +7,8 @@ Qoidalar:
 - Filial savdo (kirim) pulini markaziy kassaga yoki inkassatsiya bilan tanlangan bank hisobiga yuboradi;
   bosh buxgalter (naqdni markaziy kassir ham) qabul qilmaguncha pul savdo kassasi qoldig'ida turadi,
   lekin "band": uni qayta yuborib bo'lmaydi. Kassadan faqat qabul qilinganda yechiladi.
+- Markaziy kassadan bankka: kassir yuboradi, buxgalter bankda ko'rib tasdiqlaydi. Bankdan naqd: buxgalter yozadi,
+  kassir pulni olgach tasdiqlaydi. Bank hisobidan xarajatni faqat bosh buxgalter yozadi.
 - Xarajat kassasiga markaz oylik pul yuboradi, filial qabul qiladi; ortgan pulni markazga qaytarish mumkin.
 - Har bir xarajat, pul so'rovi va pul qaytarish bosh buxgalter tasdig'idan o'tadi (summa chegarasi yo'q).
   Xarajat puli hisobdan faqat tasdiqdan keyin yechiladi.
@@ -93,11 +95,12 @@ def pending_expenses_total(account: CashAccount) -> Decimal:
 
 
 # Bu turlarda pul qabul qilinmaguncha yuborgan kassaning qoldig'ida turadi.
-HELD_KINDS = (CashTransfer.Kind.HANDOVER, CashTransfer.Kind.COLLECTION)
+HELD_KINDS = (CashTransfer.Kind.HANDOVER, CashTransfer.Kind.COLLECTION,
+              CashTransfer.Kind.BANK_DEPOSIT, CashTransfer.Kind.BANK_WITHDRAW)
 
 
 def sent_total(account: CashAccount) -> Decimal:
-    """Yuborilgan, lekin hali tasdiqlanmagan savdo puli: qoldiqda turibdi, ammo band."""
+    """Yuborilgan, lekin hali tasdiqlanmagan pul: qoldiqda turibdi, ammo band."""
     return CashTransfer.objects.filter(
         from_account=account, status=CashTransfer.Status.IN_TRANSIT, kind__in=HELD_KINDS,
     ).aggregate(s=Sum("amount"))["s"] or Decimal(0)
@@ -202,8 +205,10 @@ def _require_receiver(user, transfer: CashTransfer):
     K = CashTransfer.Kind
     if transfer.kind in (K.HANDOVER, K.RETURN):
         _require(user, "central_cash", "accounting")
-    elif transfer.kind == K.COLLECTION:
+    elif transfer.kind in (K.COLLECTION, K.BANK_DEPOSIT):
         _require(user, "accounting")
+    elif transfer.kind == K.BANK_WITHDRAW:
+        _require(user, "central_cash")
     else:
         _require(user, "branch_cash")
         _require_branch(user, transfer.to_account.branch)
@@ -236,6 +241,40 @@ def send_to_bank(*, branch: Branch, amount, bank_account: CashAccount, user, cou
 
 
 @transaction.atomic
+def central_to_bank(*, amount, bank_account: CashAccount, user, courier="", comment="") -> CashTransfer:
+    """Markaziy kassir naqdni bankka topshiradi. Buxgalter bankda ko'rguncha pul kassada (band) turadi."""
+    _require(user, "central_cash")
+    amount = _positive(amount)
+    if bank_account.kind != CashAccount.Kind.CENTRAL_BANK:
+        raise ValidationError("Bank hisobini tanlang.")
+    source = get_account(central_branch(), CashAccount.Kind.CENTRAL_CASH)
+    _require_sendable(source, amount)
+    transfer = CashTransfer.objects.create(
+        kind=CashTransfer.Kind.BANK_DEPOSIT, from_account=source, to_account=bank_account,
+        amount=amount, courier=courier, comment=comment, sent_by=user,
+    )
+    notify.bank_deposit_sent(transfer)
+    return transfer
+
+
+@transaction.atomic
+def bank_to_central(*, amount, bank_account: CashAccount, user, courier="", comment="") -> CashTransfer:
+    """Buxgalter bankdan naqd yechishni yozadi. Markaziy kassir pulni olgach tasdiqlaydi."""
+    _require(user, "accounting")
+    amount = _positive(amount)
+    if bank_account.kind != CashAccount.Kind.CENTRAL_BANK:
+        raise ValidationError("Bank hisobini tanlang.")
+    _require_sendable(bank_account, amount)
+    transfer = CashTransfer.objects.create(
+        kind=CashTransfer.Kind.BANK_WITHDRAW, from_account=bank_account,
+        to_account=get_account(central_branch(), CashAccount.Kind.CENTRAL_CASH),
+        amount=amount, courier=courier, comment=comment, sent_by=user,
+    )
+    notify.bank_withdraw_sent(transfer)
+    return transfer
+
+
+@transaction.atomic
 def send_deposit(*, branch: Branch, amount, user, comment="") -> CashTransfer:
     """Markaz filial xarajat kassasiga oylik pul yuboradi. Filial menejeri qabul qilgach kassaga tushadi."""
     _require(user, "central_cash")
@@ -243,8 +282,9 @@ def send_deposit(*, branch: Branch, amount, user, comment="") -> CashTransfer:
     if branch.is_central:
         raise ValidationError("Filialni tanlang.")
     source = get_account(central_branch(), CashAccount.Kind.CENTRAL_CASH)
-    if _locked_balance(source) < amount:
-        raise ValidationError("Markaziy kassada yetarli pul yo'q.")
+    _locked_balance(source)
+    if available_balance(source) < amount:
+        raise ValidationError("Markaziy kassada yetarli bo'sh pul yo'q (tasdiq kutayotgan pullar ham hisobga olinadi).")
     transfer = CashTransfer.objects.create(
         kind=CashTransfer.Kind.DEPOSIT, from_account=source,
         to_account=get_account(branch, CashAccount.Kind.BRANCH_EXPENSE),
@@ -363,8 +403,9 @@ def fund_expense(*, request: ExpenseRequest, user, comment="") -> CashTransfer:
     if request.status != ExpenseRequest.Status.APPROVED:
         raise ValidationError("So'rov buxgalter tomonidan tasdiqlanmagan.")
     source = get_account(central_branch(), CashAccount.Kind.CENTRAL_CASH)
-    if _locked_balance(source) < request.amount:
-        raise ValidationError("Markaziy kassada yetarli pul yo'q.")
+    _locked_balance(source)
+    if available_balance(source) < request.amount:
+        raise ValidationError("Markaziy kassada yetarli bo'sh pul yo'q (tasdiq kutayotgan pullar ham hisobga olinadi).")
     transfer = CashTransfer.objects.create(
         kind=CashTransfer.Kind.EXPENSE_FUNDING,
         from_account=source,
@@ -379,12 +420,16 @@ def fund_expense(*, request: ExpenseRequest, user, comment="") -> CashTransfer:
 
 
 @transaction.atomic
-def record_expense(*, account: CashAccount, amount, user, date, category=None, supplier=None, comment="", receipt=None) -> Expense:
+def record_expense(*, account: CashAccount, amount, user, date, category=None, supplier=None, comment="", receipt=None,
+                   for_branch=None) -> Expense:
     if account.kind == CashAccount.Kind.BRANCH_INCOME:
         raise ValidationError("Filial savdo kassasidan xarajat qilib bo'lmaydi; pul markazga yoki bankka yuboriladi.")
     if account.kind == CashAccount.Kind.BRANCH_EXPENSE:
         _require(user, "branch_cash")
         _require_branch(user, account.branch)
+        for_branch = None
+    elif account.kind == CashAccount.Kind.CENTRAL_BANK:
+        _require(user, "accounting")
     else:
         _require(user, "central_cash", "accounting")
     amount = _positive(amount)
@@ -393,7 +438,7 @@ def record_expense(*, account: CashAccount, amount, user, date, category=None, s
         raise ValidationError("Hisobda yetarli pul yo'q (tasdiq kutayotgan xarajatlar ham hisobga olinadi).")
     expense = Expense.objects.create(
         account=account, amount=amount, created_by=user, date=date,
-        category=category, supplier=supplier, comment=comment, receipt=receipt or "",
+        category=category, supplier=supplier, comment=comment, receipt=receipt or "", for_branch=for_branch,
     )
     notify.expense_pending(expense)
     return expense
@@ -410,7 +455,7 @@ def decide_spend(*, expense: Expense, user, approve: bool, comment="") -> Expens
     expense.decided_at = timezone.now()
     expense.decision_comment = comment
     if approve:
-        if _locked_balance(expense.account) < expense.amount:
+        if _locked_balance(expense.account) - sent_total(expense.account) < expense.amount:
             raise ValidationError("Hisobda yetarli pul yo'q.")
         expense.status = Expense.Status.APPROVED
         expense.save()
@@ -442,6 +487,10 @@ def transfer_to_group(*, enrollment: Enrollment, new_group, user, price=None, di
         student=enrollment.student, group=new_group,
         price=new_group.price if price is None else price, discount=discount,
         date=date, carried_over=paid, created_by=user,
+        # Hujjatlar o'zgarmaydi: buxgalter tekshiruvi natijasi yangi guruhga ham o'tadi.
+        contract_number=enrollment.contract_number, contract_file=enrollment.contract_file,
+        review_status=enrollment.review_status, review_comment=enrollment.review_comment,
+        reviewed_by=enrollment.reviewed_by, reviewed_at=enrollment.reviewed_at,
     )
     Payment.objects.filter(pk__in=pending).update(enrollment=new)
     GroupTransfer.objects.create(from_enrollment=enrollment, to_enrollment=new, amount=paid, date=date, created_by=user)
@@ -507,8 +556,9 @@ def pay_refund(*, refund: Refund, account: CashAccount, user) -> Refund:
     enrollment = Enrollment.objects.select_for_update().get(pk=refund.enrollment_id)
     if refund.approved_amount > enrollment.paid:
         raise ValidationError("Bu o'quvchining puli allaqachon qaytarilgan yoki boshqa guruhga o'tkazilgan.")
-    if _locked_balance(account) < refund.approved_amount:
-        raise ValidationError("Hisobda yetarli pul yo'q.")
+    _locked_balance(account)
+    if available_balance(account) < refund.approved_amount:
+        raise ValidationError("Hisobda yetarli bo'sh pul yo'q (tasdiq kutayotgan pullar ham hisobga olinadi).")
     refund.status = Refund.Status.PAID
     refund.account = account
     refund.paid_by = user

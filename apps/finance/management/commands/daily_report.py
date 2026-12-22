@@ -7,12 +7,12 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.core.management.base import BaseCommand
-from django.db.models import Max, Sum
+from django.db.models import Max
 from django.utils import timezone
 
 from apps.finance import notify
-from apps.finance.models import CashAccount, CashTransfer, Expense, Payment
-from apps.finance.reports import dashboard
+from apps.finance.models import CashAccount, CashTransfer
+from apps.finance.reports import dashboard, period_summary
 from apps.finance.services import HELD_KINDS, available_balance
 
 
@@ -20,14 +20,12 @@ def build_report(today=None) -> str:
     today = today or timezone.localdate()
     d = dashboard()
     m = notify._money
-    income = Payment.objects.filter(status=Payment.Status.CONFIRMED, confirmed_at__date=today)
+    day = period_summary(today, today, debts=d["group_debts"])
     lines = [f"Kunlik hisobot, {today:%d.%m.%Y}", ""]
-    lines.append(f"Bugungi kirim: {m(income.aggregate(s=Sum('amount'))['s'] or 0)} ({income.count()} ta to'lov)")
-    for b in income.values("branch__name").annotate(s=Sum("amount")).order_by("branch__name"):
-        lines.append(f"  {b['branch__name']}: {m(b['s'])}")
+    lines.append(f"Bugungi tushum: {m(day['total']['income'])}")
+    lines += [f"  {r['branch']}: {m(r['income'])}" for r in day["rows"] if r["income"]]
     # Faqat bugun tasdiqlangan, ya'ni kassadan haqiqatan chiqqan xarajat.
-    spent = Expense.objects.filter(status=Expense.Status.APPROVED, decided_at__date=today).aggregate(s=Sum("amount"))["s"] or 0
-    lines += [f"Bugungi xarajat: {m(spent)}", ""]
+    lines += [f"Bugungi xarajat: {m(day['total']['expense'])}", ""]
     for a in d["accounts"]:
         lines.append(f"{a['name']}: {m(a['balance'])}")
     lines += [

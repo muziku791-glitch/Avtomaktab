@@ -384,7 +384,7 @@ class _Loader:
         from apps.finance.models import CashAccount
 
         for bi, b in enumerate(self.branches):
-            if Decimal(services.get_account(self.central, CashAccount.Kind.CENTRAL_CASH).balance) < 3_000_000:
+            if services.available_balance(services.get_account(self.central, CashAccount.Kind.CENTRAL_CASH)) < 3_000_000:
                 return
             since = self.last_entry_id()
             t = services.send_deposit(branch=b, amount=Decimal(3_000_000), user=self.cc, comment=f"Oylik xarajat puli ({day:%m.%Y})")
@@ -437,7 +437,7 @@ class _Loader:
         if not approve or age <= 3:
             return  # tasdiqlangan, lekin markaz hali pul bermagan
         central_cash = services.get_account(self.central, CashAccount.Kind.CENTRAL_CASH)
-        if Decimal(central_cash.balance) < amount:
+        if services.available_balance(central_cash) < amount:
             return
         since = self.last_entry_id()
         t = services.fund_expense(request=req, user=self.cc)
@@ -469,7 +469,7 @@ class _Loader:
             comment = f"Ustozlar {'oyligi' if day.day == 5 else 'avansi'} ({month:%m.%Y})"
         if Decimal(acc.balance) < amount:
             return
-        self._spend(acc, amount, self.cc, day, cat, comment)
+        self._spend(acc, amount, self.buh if day.day == 15 else self.cc, day, cat, comment)
 
     def _suppliers(self):
         """Tashqi xizmatchilar: hisob-fakturalar va markazdan qisman to'lovlar -> qolgani qarz."""
@@ -491,7 +491,7 @@ class _Loader:
             pay = (billed * Decimal(self.rnd.choice([0.3, 0.5, 0.6, 0.8])) / 100_000).quantize(Decimal(1)) * 100_000
             for acc in (bank, cash):
                 if pay > 0 and services.available_balance(acc) >= pay:
-                    self._spend(acc, pay, self.cc, self.today - timedelta(days=12 + i), cat, f"{name}: qisman to'lov", supplier=s)
+                    self._spend(acc, pay, self.buh if acc == bank else self.cc, self.today - timedelta(days=12 + i), cat, f"{name}: qisman to'lov", supplier=s)
                     break
         for name, kind, amount in EXTRA_PAYABLES:
             s = Supplier.objects.create(name=name, kind=kind, service="")
@@ -512,7 +512,7 @@ class _Loader:
         r = services.request_refund(enrollment=e1, amount=min(e1.paid, Decimal(500_000)), reason="Oilaviy sabab: boshqa shaharga ko'chdi", user=self.cashier_for(e1.group.branch))
         r = services.decide_refund(refund=r, user=self.buh, approve=True)
         for acc in (services.get_account(self.central, CashAccount.Kind.CENTRAL_CASH), services.get_account(self.central, CashAccount.Kind.CENTRAL_BANK)):
-            if Decimal(acc.balance) >= r.approved_amount:
+            if services.available_balance(acc) >= r.approved_amount:
                 since = self.last_entry_id()
                 services.pay_refund(refund=r, account=acc, user=self.cc)
                 self.backdate(since, self.dt(self.today - timedelta(days=8)))

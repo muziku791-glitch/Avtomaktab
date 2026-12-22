@@ -10,7 +10,7 @@ def sidebar(request):
     accounts = CashAccount.objects.filter(kind=CashAccount.Kind.BRANCH_INCOME).select_related("branch").order_by("branch__name")
     if not user.sees_all_branches:
         accounts = accounts.filter(branch=user.branch)
-    show_balances = can["reports"] or can["central_cash"] or can["branch_cash"]
+    show_balances = can["reports"] or can["accounting"] or can["branch_cash"]
     extra = {}
     if can.get("accounting"):
         from apps.web.accounting import accounting_counts

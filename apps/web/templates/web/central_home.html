@@ -1,0 +1,49 @@
+{% extends "web/base.html" %}
+{% load pul %}
+{% block title %}Markaziy kassa{% endblock %}
+{% block content %}
+<div class="head"><h1>Markaziy kassa</h1>
+  <div class="filters"><a class="btn primary" href="{% url 'cash' %}">Filialga yoki bankka pul berish</a><a class="btn" href="{% url 'expenses' %}">Xarajat yozish</a><a class="btn" href="{% url 'cashbook' %}">Kassa daftari</a></div></div>
+<div class="card kpis">
+  <div><div class="k">Kassada</div><div class="v">{{ account.balance|pul }}</div></div>
+  <div><div class="k">Ishlatish mumkin</div><div class="v">{{ free|pul }}</div>{% if sent or pending_total %}<div class="muted">{% if sent %}Bankka topshirilgan, tasdiq kutmoqda: {{ sent|pul }}{% endif %}{% if sent and pending_total %}<br>{% endif %}{% if pending_total %}Tasdiq kutayotgan xarajat: {{ pending_total|pul }}{% endif %}</div>{% endif %}</div>
+  <div><div class="k">Bugun kirdi</div><div class="v">{{ today_in|pul }}</div></div>
+  <div><div class="k">Bugun chiqdi</div><div class="v">{{ today_out|pul }}</div></div>
+</div>
+<div class="row">
+  <section class="wide" style="display:flex;flex-direction:column;gap:18px">
+    <div class="card">
+      <div class="title"><h2>Kelgan pul: sanab, qabul qiling</h2></div>
+      {% for t in to_accept %}
+      <div class="item">
+        <div class="grow"><b>{{ t.from_label }}</b> · {{ t.get_kind_display }}<br><span class="mono">{{ t.amount|pul }}</span> <span class="muted">{{ t.sent_at|date:"d.m H:i" }}, {{ t.sent_by }}{% if t.courier %}, olib boruvchi: {{ t.courier }}{% endif %}{% if t.comment %} · {{ t.comment }}{% endif %}</span></div>
+        <form method="post" action="{% url 'transfer-action' t.pk %}" class="filters">{% csrf_token %}<input type="hidden" name="next" value="{% url 'central-home' %}">
+          <label class="muted">Sanalgan <input name="received_amount" placeholder="{{ t.amount|floatformat:'0' }}" size="10"></label>
+          <button class="btn sm primary" name="action" value="accept">Qabul qildim</button>
+          <button class="btn sm danger" name="action" value="reject">Rad</button></form>
+      </div>
+      {% empty %}<div class="empty">Qabul qilinadigan pul yo'q.</div>{% endfor %}
+    </div>
+    <div class="card">
+      <div class="title"><h2>Pul berish kerak</h2><span class="muted">Buxgalter tasdiqlagan</span></div>
+      {% for r in to_fund %}
+      <div class="item"><div class="grow"><b>{{ r.branch }}</b> · {{ r.purpose }}<br><span class="mono">{{ r.amount|pul }}</span></div>
+        <form method="post" action="{% url 'expense-action' r.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{% url 'central-home' %}"><button class="btn sm primary" name="action" value="fund">Pul berish</button></form></div>
+      {% endfor %}
+      {% for r in to_refund %}
+      <div class="item"><div class="grow"><b>{{ r.enrollment.student }}</b> · o'quvchiga pul qaytarish, {{ r.enrollment.group.number }}-guruh, {{ r.enrollment.group.branch }}<br><span class="mono">{{ r.approved_amount|pul }}</span></div>
+        <form method="post" action="{% url 'refund-action' r.pk %}">{% csrf_token %}<input type="hidden" name="kind" value="central_cash"><input type="hidden" name="next" value="{% url 'central-home' %}"><button class="btn sm primary" name="action" value="pay">Kassadan berish</button></form></div>
+      {% endfor %}
+      {% if not to_fund and not to_refund %}<div class="empty">Beriladigan pul yo'q.</div>{% endif %}
+    </div>
+  </section>
+  <section class="narrow">
+    <div class="card">
+      <div class="title"><h2>Siz yuborgan, hali tasdiqlanmagan</h2></div>
+      {% for t in waiting %}<div class="item"><div class="grow">{{ t.to_label }} <span class="muted">· {{ t.sent_at|date:"d.m" }}</span><br><span class="mono">{{ t.amount|pul }}</span></div><span class="badge wait">{{ t.waiting_label }}</span></div>
+      {% empty %}<div class="empty">Yo'q.</div>{% endfor %}
+    </div>
+    {% if bank_payments %}<div class="card"><a class="item link" href="{% url 'cash' %}"><span class="grow">Tasdiq kutayotgan karta va bank to'lovlari</span><span class="badge wait">{{ bank_payments }}</span></a></div>{% endif %}
+  </section>
+</div>
+{% endblock %}

@@ -20,7 +20,7 @@ from apps.students import mygov
 from apps.students.models import Enrollment, ExternalSchool, ExternalStudent, MyGovRecord, MyGovUpload
 
 from .forms import CashbookFilter, ExternalStudentForm, MyGovUploadForm, SchoolPaymentForm, SupplierBillForm
-from .views import _back, _need_any, _run
+from .views import _back, _need_any, _run, visible_accounts
 
 
 def _accounting(user):
@@ -35,7 +35,7 @@ def accounting_counts():
         "requests": ExpenseRequest.objects.filter(status=ExpenseRequest.Status.PENDING).count(),
         "refunds": Refund.objects.filter(status=Refund.Status.PENDING).count(),
         "transfers": CashTransfer.objects.filter(status=CashTransfer.Status.IN_TRANSIT, kind__in=[
-            CashTransfer.Kind.HANDOVER, CashTransfer.Kind.COLLECTION, CashTransfer.Kind.RETURN]).count(),
+            CashTransfer.Kind.HANDOVER, CashTransfer.Kind.COLLECTION, CashTransfer.Kind.RETURN, CashTransfer.Kind.BANK_DEPOSIT]).count(),
         "bank_payments": Payment.objects.filter(status=Payment.Status.PENDING).count(),
         "mygov_red": MyGovRecord.objects.filter(status=MyGovRecord.Status.UNMATCHED, upload__applied=True).count(),
     }
@@ -55,7 +55,7 @@ def accounting_home(request):
     debts = group_debts()
     ctx = {
         "c": counts,
-        "spends": Expense.objects.filter(status=Expense.Status.PENDING).select_related("account__branch", "category", "supplier", "created_by")[:20],
+        "spends": Expense.objects.filter(status=Expense.Status.PENDING).select_related("account__branch", "for_branch", "category", "supplier", "created_by")[:20],
         "requests": ExpenseRequest.objects.filter(status=ExpenseRequest.Status.PENDING).select_related("branch", "category")[:20],
         "refunds": Refund.objects.filter(status=Refund.Status.PENDING).select_related("enrollment__student", "enrollment__group")[:20],
         "transfers": transfers,
@@ -259,10 +259,7 @@ def branch_home(request):
 # --- kassa daftari ----------------------------------------------------------------
 
 def _cashbook_accounts(user):
-    qs = CashAccount.objects.select_related("branch").order_by("-branch__is_central", "branch__name", "kind", "id")
-    if not user.sees_all_branches:
-        qs = qs.filter(branch=user.branch)
-    return qs
+    return visible_accounts(user)
 
 
 @login_required

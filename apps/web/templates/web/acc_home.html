@@ -23,7 +23,7 @@
       <div class="title"><h2>Xarajatlar: tasdiqlang</h2><a href="{% url 'expenses' %}">Hammasi</a></div>
       {% for x in spends %}
       <div class="item">
-        <div class="grow"><b>{{ x.account.branch }}</b> · {% if x.category %}{{ x.category }}, {% endif %}{{ x.comment|default:"xarajat" }}{% if x.supplier %} <span class="muted">· {{ x.supplier }}</span>{% endif %}<br>
+        <div class="grow"><b>{{ x.source_label }}</b> · {% if x.category %}{{ x.category }}, {% endif %}{{ x.comment|default:"xarajat" }}{% if x.supplier %} <span class="muted">· {{ x.supplier }}</span>{% endif %}<br>
           <span class="mono">{{ x.amount|pul }}</span> <span class="muted">{{ x.date|date:"d.m.Y" }}, {{ x.created_by }}</span>{% if x.receipt %} · <a href="{{ x.receipt.url }}">chek</a>{% endif %}</div>
         {% if is_approver %}<form method="post" action="{% url 'spend-action' x.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{% url 'accounting' %}">
           <button class="btn sm primary" name="action" value="approve">Tasdiqlash</button> <button class="btn sm danger" name="action" value="reject">Rad</button></form>{% endif %}
@@ -50,12 +50,12 @@
       <div class="title"><h2>Yo'ldagi pul</h2><a href="{% url 'cash' %}">Kassalar</a></div>
       {% for t in transfers %}
       <div class="item">
-        <div class="grow"><b>{{ t.get_kind_display }}</b> · {{ t.from_account.branch }} → {% if t.kind == 'collection' %}{{ t.to_account }}{% else %}{{ t.to_account.branch }}{% endif %}<br>
+        <div class="grow"><b>{{ t.get_kind_display }}</b> · {{ t.from_label }} → {{ t.to_label }}<br>
           <span class="mono">{{ t.amount|pul }}</span> <span class="muted">{{ t.sent_at|date:"d.m H:i" }}, {{ t.sent_by }}</span></div>
         {% if t.can_receive %}<form method="post" action="{% url 'transfer-action' t.pk %}" class="filters">{% csrf_token %}<input type="hidden" name="next" value="{% url 'accounting' %}">
           <input name="received_amount" placeholder="{{ t.amount|floatformat:'0' }}" size="10" title="Haqiqatda kelgan summa (farq bo'lsa)">
-          <button class="btn sm primary" name="action" value="accept">{% if t.kind == 'collection' %}Bankka tushdi{% else %}Qabul qilindi{% endif %}</button></form>
-        {% else %}<span class="badge wait">Filialda</span>{% endif %}
+          <button class="btn sm primary" name="action" value="accept">{% if t.to_bank %}Bankka tushdi{% else %}Qabul qilindi{% endif %}</button></form>
+        {% else %}<span class="badge wait">{{ t.waiting_label }}</span>{% endif %}
       </div>
       {% empty %}<div class="empty">Yo'lda pul yo'q.</div>{% endfor %}
     </div>

@@ -20,9 +20,10 @@ def _allowed(user, path) -> bool:
     def branch_ok(branch_id, *caps):
         return any(user.can(c) for c in caps) and (user.sees_all_branches or (user.branch_id is not None and user.branch_id == branch_id))
 
-    e = Enrollment.objects.filter(contract_file=path).select_related("group").first()
-    if e:
-        return branch_ok(e.group.branch_id, "payments", "reports", "accounting")
+    # Guruhdan o'tkazilganda bitta shartnoma fayli ikkala yozuvda turadi: birortasiga ruxsat bo'lsa yetarli.
+    contracts = list(Enrollment.objects.filter(contract_file=path).select_related("group"))
+    if contracts:
+        return any(branch_ok(e.group.branch_id, "payments", "reports", "accounting") for e in contracts)
     a = PaymentAttachment.objects.filter(file=path).select_related("payment__enrollment__group").first()
     if a:
         return branch_ok(a.payment.enrollment.group.branch_id, "payments", "reports", "accounting", "central_cash")

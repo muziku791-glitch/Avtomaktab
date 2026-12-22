@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -13,10 +15,11 @@ from apps.finance.models import (
     CashAccount, CashTransfer, Expense, ExpenseRequest, Payment, PaymentAttachment, Refund, Supplier,
 )
 from apps.finance.reports import dashboard as dashboard_data
+from apps.finance.reports import period_summary
 from apps.students.models import Enrollment, Group, Student
 
 from .forms import (
-    DepositForm, EnrollForm, ExpenseForm, ExpenseRequestForm, GroupTransferForm, PaymentForm, RefundForm, ReturnForm,
+    BankMoveForm, DepositForm, EnrollForm, ExpenseForm, ExpenseRequestForm, GroupTransferForm, PaymentForm, RefundForm, ReturnForm,
     SendMoneyForm, StudentDocsForm,
 )
 
@@ -37,6 +40,38 @@ def _scope(user):
     if not user.sees_all_branches and not user.branch_id:
         raise PermissionDenied
     return None if user.sees_all_branches else user.branch
+
+
+def only_central_cash(user) -> bool:
+    """Markaziy kassir: faqat o'z kassasi va u bilan bog'liq o'tkazmalarni ko'radi."""
+    return user.can("central_cash") and not (user.can("reports") or user.can("accounting") or user.can("approve"))
+
+
+def visible_accounts(user):
+    qs = CashAccount.objects.select_related("branch").order_by("-branch__is_central", "branch__name", "kind", "id")
+    if only_central_cash(user):
+        return qs.filter(kind=CashAccount.Kind.CENTRAL_CASH)
+    return qs if user.sees_all_branches else qs.filter(branch=user.branch)
+
+
+def visible_transfers(user):
+    qs = CashTransfer.objects.select_related("from_account__branch", "to_account__branch", "sent_by")
+    if only_central_cash(user):
+        K = CashAccount.Kind.CENTRAL_CASH
+        return qs.filter(Q(from_account__kind=K) | Q(to_account__kind=K))
+    return qs if user.sees_all_branches else qs.filter(Q(from_account__branch=user.branch) | Q(to_account__branch=user.branch))
+
+
+def month_from(request):
+    """?oy=2026-12 → (oyning 1-kuni, oxirgi kuni, oldingi oy, keyingi oy)."""
+    today = timezone.localdate()
+    try:
+        first = datetime.strptime(request.GET.get("oy", ""), "%Y-%m").date()
+    except ValueError:
+        first = today.replace(day=1)
+    nxt = (first + timedelta(days=32)).replace(day=1)
+    prev = (first - timedelta(days=1)).replace(day=1)
+    return first, nxt - timedelta(days=1), prev, nxt
 
 
 def _groups_for(user):
@@ -61,6 +96,8 @@ def home_url_name(user) -> str:
     """Kirgandan keyin ochiladigan birinchi sahifa: huquqqa qarab."""
     if user.can("accounting"):
         return "accounting"
+    if only_central_cash(user):
+        return "central-home"
     if user.can("reports"):
         return "dashboard"
     if user.can("branch_cash") and user.branch_id:
@@ -84,15 +121,17 @@ def dashboard(request):
         if target == "dashboard":
             raise PermissionDenied
         return redirect(target)
-    data = dashboard_data(_scope(user))
-    kinds = {k: 0 for k in CashAccount.Kind.values}
-    for a in data["accounts"]:
-        kinds[a["kind"]] += a["balance"]
+    scope = _scope(user)
+    data = dashboard_data(scope)
+    today = timezone.localdate()
+    first, last, prev_m, next_m = month_from(request)
     ctx = {
         "d": data,
-        "central_cash": kinds[CashAccount.Kind.CENTRAL_CASH],
-        "central_bank": kinds[CashAccount.Kind.CENTRAL_BANK],
-        "group_debts": data["group_debts"][:15],
+        "today": period_summary(today, today, scope, debts=data["group_debts"])["total"], "today_date": today,
+        "month": period_summary(first, last, scope, debts=data["group_debts"]), "month_first": first,
+        "prev_m": prev_m, "next_m": next_m if next_m <= today else None,
+        "money_total": sum(a["balance"] for a in data["accounts"]),
+        "group_debts": [r for r in data["group_debts"] if r["debt"] > 0][:15],
         "suppliers": [s for s in Supplier.objects.all() if s.debt][:8],
         "expense_requests": ExpenseRequest.objects.filter(status=ExpenseRequest.Status.PENDING).select_related("branch")[:10],
         "pending_spends": Expense.objects.filter(status=Expense.Status.PENDING).select_related("account__branch", "category")[:10],
@@ -102,6 +141,28 @@ def dashboard(request):
         "is_approver": user.can("approve"),
     }
     return render(request, "web/dashboard.html", ctx)
+
+
+@login_required
+def central_home(request):
+    """Markaziy kassir oynasi: kassa qoldig'i va bugun qilinadigan ishlar."""
+    user = request.user
+    _need_any(user, "central_cash")
+    account = services.get_account(services.central_branch(), CashAccount.Kind.CENTRAL_CASH)
+    today = timezone.localdate()
+    entries = account.entries.filter(created_at__date=today)
+    transfers = [t for t in visible_transfers(user).filter(status=CashTransfer.Status.IN_TRANSIT)]
+    for t in transfers:
+        t.can_receive = services.can_receive(user, t)
+    return render(request, "web/central_home.html", {
+        "account": account, "free": services.available_balance(account), "sent": services.sent_total(account),
+        "pending_total": services.pending_expenses_total(account),
+        "today_in": sum(e.amount for e in entries if e.amount > 0), "today_out": -sum(e.amount for e in entries if e.amount < 0),
+        "to_accept": [t for t in transfers if t.can_receive], "waiting": [t for t in transfers if not t.can_receive],
+        "to_fund": ExpenseRequest.objects.filter(status=ExpenseRequest.Status.APPROVED).select_related("branch"),
+        "to_refund": Refund.objects.filter(status=Refund.Status.APPROVED).select_related("enrollment__student", "enrollment__group__branch"),
+        "bank_payments": Payment.objects.filter(status=Payment.Status.PENDING).count(),
+    })
 
 
 # --- o'quvchilar --------------------------------------------------------------
@@ -240,12 +301,9 @@ def enrollment(request, pk):
 def cash(request):
     user = request.user
     _need_any(user, "central_cash", "branch_cash", "reports", "accounting")
-    accounts = CashAccount.objects.select_related("branch").order_by("-branch__is_central", "branch__name", "kind", "id")
-    transfers = CashTransfer.objects.select_related("from_account__branch", "to_account__branch", "sent_by")
+    accounts = visible_accounts(user)
+    transfers = visible_transfers(user)
     pending_payments = Payment.objects.none()
-    if not user.sees_all_branches:
-        accounts = accounts.filter(branch=user.branch)
-        transfers = transfers.filter(Q(from_account__branch=user.branch) | Q(to_account__branch=user.branch))
     if user.can("central_cash") or user.can("accounting"):
         pending_payments = Payment.objects.filter(status=Payment.Status.PENDING).select_related(
             "enrollment__student", "enrollment__group", "branch").prefetch_related("attachments")
@@ -253,10 +311,12 @@ def cash(request):
     is_branch = user.can("branch_cash") and user.branch_id is not None and not user.branch.is_central
     accounts = list(accounts)
     for a in accounts:
-        a.sent = services.sent_total(a) if a.kind == CashAccount.Kind.BRANCH_INCOME else 0
+        a.sent = services.sent_total(a)
     send_form = SendMoneyForm(prefix="snd")
     return_form = ReturnForm(prefix="ret")
     deposit_form = DepositForm(prefix="dep")
+    to_bank_form = BankMoveForm(prefix="tob")
+    from_bank_form = BankMoveForm(prefix="frb")
     if request.method == "POST":
         action = request.POST.get("action")
         if action == "send" and is_branch:
@@ -279,6 +339,20 @@ def cash(request):
                 if _run(request, services.return_leftover, "Qoldiq markazga yuborildi. Qabul qilinishini kuting.",
                         branch=user.branch, amount=d["amount"], courier=d["courier"], comment=d["comment"], user=user):
                     return redirect("cash")
+        elif action == "to_bank" and user.can("central_cash"):
+            to_bank_form = BankMoveForm(request.POST, prefix="tob")
+            if to_bank_form.is_valid():
+                d = to_bank_form.cleaned_data
+                if _run(request, services.central_to_bank, "Yozildi. Buxgalter bankda ko'rgach pul bank hisobiga o'tadi.",
+                        amount=d["amount"], bank_account=d["bank"], courier=d["courier"], comment=d["comment"], user=user):
+                    return redirect("cash")
+        elif action == "from_bank" and user.can("accounting"):
+            from_bank_form = BankMoveForm(request.POST, prefix="frb")
+            if from_bank_form.is_valid():
+                d = from_bank_form.cleaned_data
+                if _run(request, services.bank_to_central, "Yozildi. Markaziy kassir pulni olgach kassaga tushadi.",
+                        amount=d["amount"], bank_account=d["bank"], courier=d["courier"], comment=d["comment"], user=user):
+                    return redirect("cash")
         elif action == "deposit" and user.can("central_cash"):
             deposit_form = DepositForm(request.POST, prefix="dep")
             if deposit_form.is_valid():
@@ -297,7 +371,8 @@ def cash(request):
         "pending_payments": pending_payments,
         "send_form": send_form, "return_form": return_form, "deposit_form": deposit_form,
         "is_branch": is_branch,
-        "can_deposit": user.can("central_cash"),
+        "to_bank_form": to_bank_form, "from_bank_form": from_bank_form,
+        "can_deposit": user.can("central_cash"), "can_withdraw": user.can("accounting"),
     }
     return render(request, "web/cash.html", ctx)
 
@@ -332,14 +407,21 @@ def expenses(request):
     user = request.user
     _need_any(user, "central_cash", "branch_cash", "approve", "reports", "accounting")
     requests_qs = ExpenseRequest.objects.select_related("branch", "category", "requested_by")
-    spends = Expense.objects.select_related("account__branch", "category", "supplier", "created_by", "decided_by").order_by("-id")
+    spends = Expense.objects.select_related("account__branch", "for_branch", "category", "supplier", "created_by", "decided_by").order_by("-id")
     if not user.sees_all_branches:
         requests_qs = requests_qs.filter(branch=user.branch)
         spends = spends.filter(account__branch=user.branch)
+    elif only_central_cash(user):
+        spends = spends.filter(account__kind=CashAccount.Kind.CENTRAL_CASH)
     is_branch = user.can("branch_cash") and not user.can("central_cash") and user.branch_id is not None
     can_spend_central = user.can("central_cash") or user.can("accounting")
     req_form = ExpenseRequestForm(prefix="req")
-    exp_form = ExpenseForm(prefix="exp")
+    pay_from = None
+    if not is_branch and can_spend_central:
+        services.get_account(services.central_branch(), CashAccount.Kind.CENTRAL_CASH)
+        kinds = [CashAccount.Kind.CENTRAL_CASH] + ([CashAccount.Kind.CENTRAL_BANK] if user.can("accounting") else [])
+        pay_from = CashAccount.objects.filter(kind__in=kinds).order_by("-kind", "id")
+    exp_form = ExpenseForm(prefix="exp", accounts=pay_from)
 
     if request.method == "POST":
         if request.POST.get("action") == "request" and is_branch:
@@ -350,13 +432,12 @@ def expenses(request):
                         amount=d["amount"], purpose=d["purpose"], category=d["category"], user=user):
                     return redirect("expenses")
         elif request.POST.get("action") == "spend" and (is_branch or can_spend_central):
-            exp_form = ExpenseForm(request.POST, request.FILES, prefix="exp")
+            exp_form = ExpenseForm(request.POST, request.FILES, prefix="exp", accounts=pay_from)
             if exp_form.is_valid():
                 d = exp_form.cleaned_data
-                kind = CashAccount.Kind.BRANCH_EXPENSE if is_branch else CashAccount.Kind.CENTRAL_CASH
-                branch = user.branch if is_branch else services.central_branch()
+                account = services.get_account(user.branch, CashAccount.Kind.BRANCH_EXPENSE) if is_branch else d["account"]
                 if _run(request, services.record_expense, "Xarajat yozildi. Bosh buxgalter tasdiqlagach kassadan yechiladi.",
-                        account=services.get_account(branch, kind),
+                        account=account, for_branch=d.get("for_branch"),
                         amount=d["amount"], user=user, date=timezone.localdate(), category=d["category"],
                         supplier=d["supplier"], comment=d["comment"], receipt=d["receipt"]):
                     return redirect("expenses")
@@ -373,7 +454,7 @@ def expenses(request):
         "is_branch": is_branch, "balance": balance,
         "is_approver": user.can("approve"),
         "is_central_cashier": user.can("central_cash"),
-        "can_spend": is_branch or can_spend_central,
+        "can_spend": is_branch or can_spend_central, "can_spend_bank": not is_branch and user.can("accounting"),
     }
     return render(request, "web/expenses.html", ctx)
 
