@@ -1,16 +1,20 @@
 {% extends "web/base.html" %}
 {% load pul %}
 {% block title %}{{ branch }}{% endblock %}
+{% block topline %}<span class="kicker">Filial oynasi</span><h1 class="place">{{ place }}</h1>{% endblock %}
 {% block content %}
-<div class="head"><h1>{{ branch }}</h1>
-  <div class="filters"><a class="btn primary" href="{% url 'enroll' %}">+ O'quvchi qabul qilish</a><a class="btn" href="{% url 'students' %}">To'lov olish</a><a class="btn" href="{% url 'expenses' %}">Xarajat yozish</a><a class="btn" href="{% url 'cashbook' %}">Kassa daftari</a></div></div>
-<div class="card kpis">
-  <div><div class="k">Savdo kassasi (o'quvchi pullari)</div><div class="v">{{ income.balance|pul }}</div>{% if income_sent %}<div class="muted">shundan yuborilgan, tasdiq kutmoqda: <span class="mono warn">{{ income_sent|pul }}</span></div>{% endif %}</div>
-  <div><div class="k">Yuborish mumkin</div><div class="v">{{ income_free|pul }}</div></div>
-  <div><div class="k">Xarajat kassasi</div><div class="v">{{ expense.balance|pul }}</div></div>
-  <div><div class="k">Xarajatga ishlatish mumkin</div><div class="v">{{ available|pul }}</div></div>
-  <div><div class="k">Bugun tushgan naqd</div><div class="v">{{ today_income|pul }}</div></div>
-  <div><div class="k">Faol o'quvchilar</div><div class="v">{{ active_students }}</div></div>
+<div class="home-top">
+<section class="hero"><div class="line"><span>Savdo kassasi</span><span class="date">{{ today_date|date:"d.m.Y" }}</span></div>
+  <div class="big">{{ income.balance|pul }} <small>so'm</small></div>
+  <div class="road" aria-hidden="true"></div>
+  <div class="pairs"><div><span>Yuborish mumkin</span><b>{{ income_free|pul }}</b></div><div><span>Yuborilgan, tasdiq kutmoqda</span><b>{{ income_sent|pul }}</b></div></div>
+</section>
+<section class="stats">
+  <a href="{% url 'expenses' %}"><span>Xarajat kassasi</span><b>{{ expense.balance|pul }}</b>{% if pending_total %}<small>Ishlatish mumkin: {{ available|pul }}</small>{% endif %}</a>
+  <div><span>Bugun olingan to'lov</span><b>{{ today_total|pul }}</b></div>
+  <a href="{% url 'students' %}"><span>Faol o'quvchilar</span><b>{{ active_students }}</b>{% if in_review %}<small>Tekshiruvda: {{ in_review }}</small>{% endif %}</a>
+  <a href="{% url 'expenses' %}"><span>Tasdiq kutayotgan xarajat</span><b class="{% if pending_total %}warn{% endif %}">{{ pending_total|pul }}</b></a>
+</section>
 </div>
 {% if fix_needed %}
 <div class="card">
@@ -18,34 +22,39 @@
   {% for e in fix_needed %}<a class="item link" href="{% url 'enrollment' e.pk %}"><span class="grow"><b>{{ e.student }}</b> <span class="muted">· {{ e.group.number }}</span><br><span class="danger">{{ e.review_comment }}</span></span><span class="badge no">{{ e.get_review_status_display }}</span></a>{% endfor %}
 </div>
 {% endif %}
+<section class="quick-sec"><h2>Tezkor amallar</h2><div class="quick">
+  <a href="{% url 'enroll' %}"><svg class="ic q-green" aria-hidden="true"><use href="#i-user-add"/></svg><span>Yangi o'quvchi</span></a>
+  <a href="{% url 'pay-search' %}"><svg class="ic q-amber" aria-hidden="true"><use href="#i-wallet"/></svg><span>To'lov olish</span></a>
+  <a href="{% url 'expenses' %}#yozish"><svg class="ic q-orange" aria-hidden="true"><use href="#i-receipt"/></svg><span>Xarajat yozish</span></a>
+  <a href="{% url 'cash' %}#yuborish"><svg class="ic q-blue" aria-hidden="true"><use href="#i-send"/></svg><span>Pul yuborish</span></a>
+  <a href="{% url 'cash' %}#qaytarish"><svg class="ic q-teal" aria-hidden="true"><use href="#i-back"/></svg><span>Pul qaytarish</span></a>
+  <a href="{% url 'cashbook' %}"><svg class="ic q-brown" aria-hidden="true"><use href="#i-book"/></svg><span>Kassa daftari</span></a>
+  <a href="{% url 'students' %}"><svg class="ic q-green" aria-hidden="true"><use href="#i-users"/></svg><span>O'quvchilar</span></a>
+  <a href="{% url 'old-student' %}"><svg class="ic q-gray" aria-hidden="true"><use href="#i-history"/></svg><span>Eski o'quvchi</span></a>
+</div></section>
 <div class="row">
-  <section class="wide" style="display:flex;flex-direction:column;gap:18px">
+  <section class="wide card">
+    <div class="title"><h2>Bugungi to'lovlar</h2><span class="mono"><b>{{ today_total|pul }}</b></span></div>
+    <div class="scroll"><table>
+      <thead><tr><th>O'quvchi</th><th>Guruh</th><th>To'lov turi</th><th>Vaqt</th><th class="num">Summa</th><th>Chek</th></tr></thead>
+      <tbody>{% for p in today_payments %}<tr><td><a href="{% url 'enrollment' p.enrollment_id %}">{{ p.enrollment.student }}</a></td><td>{{ p.enrollment.group.number }}</td><td>{{ p.get_method_display }}{% if p.status == 'pending' %} <span class="badge wait">Tasdiq kutmoqda</span>{% endif %}</td><td>{{ p.created_at|date:"H:i" }}</td><td class="num mono">{{ p.amount|pul }}</td><td><a href="{% url 'receipt' p.pk %}">Chop etish</a></td></tr>
+      {% empty %}<tr><td colspan="6" class="empty">Bugun hali to'lov olinmadi.</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  <section class="narrow first-phone">
     <div class="card">
-      <div class="title"><h2>Yo'ldagi pul</h2><a href="{% url 'cash' %}">Yuborish / qaytarish</a></div>
+      <div class="title"><h2>Javob kutilmoqda</h2></div>
       {% for t in transfers %}
       <div class="item">
         <div class="grow"><b>{{ t.get_kind_display }}</b><br><span class="mono">{{ t.amount|pul }}</span> <span class="muted">{{ t.sent_at|date:"d.m H:i" }}{% if t.comment %} · {{ t.comment }}{% endif %}</span></div>
         {% if t.can_receive %}<form method="post" action="{% url 'transfer-action' t.pk %}" class="filters">{% csrf_token %}<input type="hidden" name="next" value="{% url 'branch-home' %}">
-          <input name="received_amount" placeholder="{{ t.amount|floatformat:'0' }}" size="10" title="Sanalgan summa (farq bo'lsa)">
+          <input name="received_amount" placeholder="{{ t.amount|floatformat:'0' }}" size="9" aria-label="Sanalgan summa (farq bo'lsa)">
           <button class="btn sm primary" name="action" value="accept">Qabul qildim</button></form>
-        {% else %}<span class="badge wait">{% if t.kind == 'collection' %}Buxgalter bankda tekshirmoqda{% else %}Markaz qabul qilishi kutilmoqda{% endif %}</span>{% endif %}
+        {% else %}<span class="badge wait">{{ t.waiting_label }}</span>{% endif %}
       </div>
-      {% empty %}<div class="empty">Yo'lda pul yo'q.</div>{% endfor %}
-    </div>
-    <div class="card">
-      <div class="title"><h2>Tasdiq kutayotgan xarajatlar</h2><span class="mono warn">{{ pending_total|pul }}</span></div>
-      {% for x in pending_spends %}<div class="item"><span class="grow">{% if x.category %}{{ x.category }} · {% endif %}{{ x.comment }}</span><span class="mono">{{ x.amount|pul }}</span></div>
-      {% empty %}<div class="empty">Yo'q.</div>{% endfor %}
-    </div>
-  </section>
-  <section class="narrow">
-    <div class="card">
-      <div class="title"><h2>Tezkor amallar</h2></div>
-      <a class="item link" href="{% url 'cash' %}"><span class="grow">Savdo pulini markazga yoki bankka (inkassatsiya) yuborish</span></a>
-      <a class="item link" href="{% url 'cash' %}"><span class="grow">Xarajat qoldig'ini markazga qaytarish</span></a>
-      <a class="item link" href="{% url 'expenses' %}"><span class="grow">Qo'shimcha pul so'rash</span></a>
-      <a class="item link" href="{% url 'students' %}"><span class="grow">Faol o'quvchilar ro'yxati</span></a>
-      <div class="item muted">Tekshiruvdagi yangi o'quvchilar: {{ in_review }}</div>
+      {% endfor %}
+      {% for x in pending_spends %}<div class="item"><span class="grow"><b>{% if x.category %}{{ x.category }}{% else %}Xarajat{% endif %}</b>{% if x.comment %} <span class="muted">{{ x.comment }}</span>{% endif %}<br><span class="mono">{{ x.amount|pul }}</span></span><span class="badge wait">Buxgalterda</span></div>{% endfor %}
+      {% if not transfers and not pending_spends %}<div class="empty">Hammasi joyida, kutayotgan ish yo'q.</div>{% endif %}
     </div>
   </section>
 </div>

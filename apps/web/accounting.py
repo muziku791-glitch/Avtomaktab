@@ -54,7 +54,8 @@ def accounting_home(request):
         t.can_receive = services.can_receive(user, t)
     debts = group_debts()
     ctx = {
-        "c": counts,
+        "c": counts, "today_date": timezone.localdate(),
+        "waiting": sum(v for k, v in counts.items() if k != "mygov_red"),
         "spends": Expense.objects.filter(status=Expense.Status.PENDING).select_related("account__branch", "for_branch", "category", "supplier", "created_by")[:20],
         "requests": ExpenseRequest.objects.filter(status=ExpenseRequest.Status.PENDING).select_related("branch", "category")[:20],
         "refunds": Refund.objects.filter(status=Refund.Status.PENDING).select_related("enrollment__student", "enrollment__group")[:20],
@@ -243,7 +244,10 @@ def branch_home(request):
     for t in transfers:
         t.can_receive = services.can_receive(user, t)
     today = timezone.localdate()
+    payments = list(Payment.objects.filter(branch=branch, created_at__date=today).exclude(status=Payment.Status.REJECTED).select_related(
+        "enrollment__student", "enrollment__group").order_by("-created_at"))
     return render(request, "web/branch_home.html", {
+        "today_date": today, "today_payments": payments, "today_total": sum((p.amount for p in payments), Decimal(0)),
         "branch": branch, "income": income, "expense": expense,
         "income_sent": services.sent_total(income), "income_free": services.available_balance(income),
         "available": services.available_balance(expense), "pending_total": services.pending_expenses_total(expense),
@@ -251,7 +255,6 @@ def branch_home(request):
         "fix_needed": Enrollment.objects.filter(group__branch=branch, review_status__in=[Enrollment.Review.HELD, Enrollment.Review.REJECTED]).select_related("student", "group"),
         "in_review": Enrollment.objects.filter(group__branch=branch, review_status=Enrollment.Review.PENDING).count(),
         "pending_spends": Expense.objects.filter(account=expense, status=Expense.Status.PENDING),
-        "today_income": sum((p.amount for p in Payment.objects.filter(branch=branch, created_at__date=today, status=Payment.Status.CONFIRMED)), Decimal(0)),
         "active_students": Enrollment.objects.filter(group__branch=branch, status=Enrollment.Status.ACTIVE).count(),
     })
 

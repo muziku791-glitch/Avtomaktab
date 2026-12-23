@@ -13,6 +13,7 @@ urlpatterns = [
     path("ruxsat-yoq/", views.no_access, name="no-access"),
     path("oquvchilar/", views.students, name="students"),
     path("oquvchilar/yangi/", views.enroll, name="enroll"),
+    path("tolov-olish/", views.pay_search, name="pay-search"),
     path("oquvchilar/eski/", views.old_student, name="old-student"),
     path("tolov/<int:pk>/chek/", views.receipt, name="receipt"),
     path("shartnoma/<int:pk>/", views.enrollment, name="enrollment"),

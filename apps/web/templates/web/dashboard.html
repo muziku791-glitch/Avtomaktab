@@ -1,36 +1,42 @@
 {% extends "web/base.html" %}
 {% load pul %}
 {% block title %}Bosh sahifa{% endblock %}
+{% block topline %}<span class="kicker">Bugungi holat</span><h1 class="place">{{ place }}</h1>{% endblock %}
 {% block content %}
-<div class="head">
-  <h1>Bugungi holat</h1>
-  <div class="filters"><span class="muted">{{ today_date|date:"d.m.Y" }}</span>{% if can.payments %}<a class="btn primary" href="{% url 'enroll' %}">+ O'quvchi qabul qilish</a>{% endif %}</div>
+<div class="home-top">
+<section class="hero"><div class="line"><span>Bugungi tushum</span><span class="date">{{ today_date|date:"d.m.Y" }}</span></div>
+  <div class="big">{{ today.income|pul }} <small>so'm</small></div>
+  <div class="road" aria-hidden="true"></div>
+  <div class="pairs"><div><span>Bugungi xarajat</span><b>{{ today.expense|pul }}</b></div><div><span>{{ month_name|capfirst }} tushumi</span><b>{{ month.total.income|pul }}</b></div><div><span>{{ month_name|capfirst }} foydasi</span><b>{{ month.total.profit|pul }}</b></div></div>
+</section>
+<section class="stats">
+  <a href="{% url 'cash' %}"><span>Kassa va bankda</span><b>{{ money_total|pul }}</b></a>
+  <a href="{% url 'students' %}?debt=1"><span>O'quvchilar qarzi</span><b class="warn">{{ d.students_debt|pul }}</b></a>
+  <a href="{% url 'receivables' %}"><span>Bizning qarzimiz</span><b class="danger">{{ d.suppliers_debt|pul }}</b></a>
+  <div><span>{{ month_name|capfirst }}da yangi o'quvchi</span><b>{{ month.total.new_students }}</b></div>
+</section>
 </div>
-
-<div class="card kpis">
-  <div><div class="k">Bugungi tushum</div><div class="v">{{ today.income|pul }}</div></div>
-  <div><div class="k">Bugungi xarajat</div><div class="v">{{ today.expense|pul }}</div></div>
-  <div><div class="k">Hamma kassa va bankda</div><div class="v">{{ money_total|pul }}</div></div>
-  <a href="{% url 'students' %}?debt=1"><div class="k">O'quvchilar qarzi</div><div class="v">{{ d.students_debt|pul }}</div></a>
-  <a href="{% url 'receivables' %}"><div class="k">Bizning qarzimiz</div><div class="v danger">{{ d.suppliers_debt|pul }}</div></a>
-</div>
-
-    <div class="card">
-      <div class="title"><h2>Oylik foyda va filiallar: {{ month_first|date:"m.Y" }}</h2>
-        <a class="btn sm" href="?oy={{ prev_m|date:'Y-m' }}">← {{ prev_m|date:"m.Y" }}</a>{% if next_m %}<a class="btn sm" href="?oy={{ next_m|date:'Y-m' }}">{{ next_m|date:"m.Y" }} →</a>{% endif %}</div>
-      <div class="kpis" style="border-bottom:1px solid var(--line)">
-        <div><div class="k">Tushum</div><div class="v">{{ month.total.income|pul }}</div></div>
-        <div><div class="k">Xarajat</div><div class="v">{{ month.total.expense|pul }}</div></div>
-        <div><div class="k">Foyda</div><div class="v {% if month.total.profit < 0 %}danger{% endif %}">{{ month.total.profit|pul }}</div></div>
-      </div>
-      <div class="scroll"><table>
-        <thead><tr><th>Filial</th><th class="num">Tushum</th><th class="num">Xarajat</th><th class="num">Foyda</th><th class="num">Yangi o'quvchi</th><th class="num">Qarz (hozir)</th></tr></thead>
-        <tbody>{% for r in month.rows %}<tr><td><b>{{ r.branch }}</b></td><td class="num mono">{{ r.income|pul }}</td><td class="num mono">{{ r.expense|pul }}</td>
-          <td class="num mono {% if r.profit < 0 %}danger{% endif %}">{{ r.profit|pul }}</td><td class="num">{{ r.new_students }}</td><td class="num mono">{{ r.debt|pul }}</td></tr>{% endfor %}</tbody>
-      </table></div>
-      <div class="body muted">Foyda = kelgan pul − buxgalter tasdiqlagan xarajat. Markaz to'lagan umumiy xarajatlar (oylik, soliq) markaziy ofis qatorida turadi.</div>
-    </div>
-
+<section class="card branches">
+  <div class="title"><h2>Filiallar, {{ month_name }} {{ month_first|date:"Y" }}</h2><a class="btn sm" href="?oy={{ prev_m|date:'Y-m' }}">← {{ prev_name|capfirst }}</a>{% if next_m %}<a class="btn sm" href="?oy={{ next_m|date:'Y-m' }}">{{ next_name|capfirst }} →</a>{% endif %}</div>
+  <div class="scroll only-wide"><table>
+    <thead><tr><th>Filial</th><th class="num">Tushum</th><th class="num">Xarajat</th><th class="num">Foyda</th><th class="num">Yangi o'quvchi</th><th class="num">Qarz (hozir)</th></tr></thead>
+    <tbody>{% for r in month.rows %}<tr><td><b>{{ r.branch }}</b></td><td class="num mono">{{ r.income|pul }}</td><td class="num mono">{{ r.expense|pul }}</td>
+      <td class="num mono {% if r.profit < 0 %}danger{% endif %}">{{ r.profit|pul }}</td><td class="num">{{ r.new_students }}</td><td class="num mono">{{ r.debt|pul }}</td></tr>{% endfor %}
+      <tr class="total"><td>Jami</td><td class="num mono">{{ month.total.income|pul }}</td><td class="num mono">{{ month.total.expense|pul }}</td><td class="num mono">{{ month.total.profit|pul }}</td><td class="num">{{ month.total.new_students }}</td><td class="num mono">{{ month.total.debt|pul }}</td></tr></tbody>
+  </table></div>
+  <div class="only-phone bars">{% for r in month.rows %}<div class="bar-row"><div class="line"><b>{{ r.branch }}</b><b class="mono">{{ r.income|pul }}</b></div><div class="track"><i style="width:{{ r.pct }}%"></i></div><div class="line muted"><span>Foyda: <span class="{% if r.profit < 0 %}danger{% endif %}">{{ r.profit|pul }}</span></span><span>Qarz: {{ r.debt|pul }}</span></div></div>{% endfor %}</div>
+  <div class="body muted">Foyda = kelgan pul − buxgalter tasdiqlagan xarajat. Umumiy xarajatlar (oylik, soliq) markaziy ofis qatorida turadi.</div>
+</section>
+<section class="quick-sec"><h2>Bo'limlar</h2><div class="quick">
+  <a href="{% url 'students' %}"><svg class="ic q-green" aria-hidden="true"><use href="#i-users"/></svg><span>O'quvchilar</span></a>
+  <a href="{% url 'cash' %}"><svg class="ic q-amber" aria-hidden="true"><use href="#i-wallet"/></svg><span>Kassalar</span></a>
+  <a href="{% url 'expenses' %}"><svg class="ic q-orange" aria-hidden="true"><use href="#i-receipt"/></svg><span>Xarajatlar</span></a>
+  <a href="{% url 'cashbook' %}"><svg class="ic q-brown" aria-hidden="true"><use href="#i-book"/></svg><span>Kassa daftari</span></a>
+  <a href="{% url 'receivables' %}"><svg class="ic q-purple" aria-hidden="true"><use href="#i-scale"/></svg><span>Haq-qarz</span></a>
+  {% if can.staff %}<a href="{% url 'timesheet' %}"><svg class="ic q-teal" aria-hidden="true"><use href="#i-car"/></svg><span>Ustozlar</span></a>{% endif %}
+  <a href="{% url 'students' %}?debt=1"><svg class="ic q-red" aria-hidden="true"><use href="#i-warn"/></svg><span>Qarzdorlar</span></a>
+  {% if can.settings %}<a href="{% url 'settings' %}"><svg class="ic q-gray" aria-hidden="true"><use href="#i-gear"/></svg><span>Sozlamalar</span></a>{% endif %}
+</div></section>
 <div class="row">
   <section class="wide" style="display:flex;flex-direction:column;gap:18px">
     <div class="card">
@@ -47,8 +53,9 @@
   <section class="narrow">
     <div class="card">
       <div class="title"><h2>Kassa va bank qoldiqlari</h2><a href="{% url 'cashbook' %}">Kassa daftari</a></div>
-      {% for a in d.accounts %}<div class="item"><span class="grow">{{ a.name }}</span><span class="mono">{{ a.balance|pul }}</span></div>
-      {% empty %}<div class="empty">Kassalar hali ochilmagan.</div>{% endfor %}
+      {% for a in central_money %}<div class="item"><span class="grow">{{ a.name }}</span><b class="mono">{{ a.balance|pul }}</b></div>{% endfor %}
+      {% for g in branch_money %}<details class="fold"><summary class="item"><span class="grow">{{ g.title }}</span><b class="mono">{{ g.sum|pul }}</b></summary>{% for a in g.rows %}<div class="item sub"><span class="grow">{{ a.name }}</span><span class="mono">{{ a.balance|pul }}</span></div>{% endfor %}</details>{% endfor %}
+      {% if not d.accounts %}<div class="empty">Kassalar hali ochilmagan.</div>{% endif %}
     </div>
     <div class="card">
       <div class="title"><h2>Tasdiq kutilmoqda</h2></div>

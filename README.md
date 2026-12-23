@@ -67,6 +67,9 @@ Railway: [deploy/RAILWAY.md](deploy/RAILWAY.md). O'z server: [deploy/QOLLANMA.md
 | `/kassalar/` | Kassalar, markazga topshirish, "Qabul qildim", bank to'lovlarini tasdiqlash |
 | `/xarajatlar/` | Xarajat yozish, buxgalter tasdig'i, qo'shimcha pul so'rovi |
 | `/buxgalter/` | Bosh buxgalter oynasi: tasdiqlar, yangi o'quvchilar tekshiruvi |
+| `/tolov-olish/` | O'quvchini topib to'lov olish (telefonda pastki menyuning o'rtadagi tugmasi) |
+| `/oquvchilar/eski/` | Dasturgacha o'qiyotgan o'quvchini qo'lda kiritish: oldingi to'lovi kassaga tushmaydi |
+| `/sozlamalar/boshlangich-qoldiq/` | Kassa va bankning boshlang'ich qoldig'i |
 | `/markaz/` | Markaziy kassir oynasi: kelgan pulni qabul qilish, filialga va o'quvchiga pul berish, bankka topshirish |
 | `/filial/` | Filial menejeri oynasi: ikki kassa qoldig'i, yo'ldagi pul, qaytarilgan o'quvchilar |
 | `/kassa-daftari/` | Kassa daftari: sana va xarajat turi filtri, Excel, PDF, chop etish |

@@ -1,18 +1,34 @@
 {% extends "web/base.html" %}
 {% load pul %}
 {% block title %}Markaziy kassa{% endblock %}
+{% block topline %}<span class="kicker">Markaziy kassir</span><h1 class="place">{{ place }}</h1>{% endblock %}
 {% block content %}
-<div class="head"><h1>Markaziy kassa</h1>
-  <div class="filters"><a class="btn primary" href="{% url 'cash' %}">Filialga yoki bankka pul berish</a><a class="btn" href="{% url 'expenses' %}">Xarajat yozish</a><a class="btn" href="{% url 'cashbook' %}">Kassa daftari</a></div></div>
-<div class="card kpis">
-  <div><div class="k">Kassada</div><div class="v">{{ account.balance|pul }}</div></div>
-  <div><div class="k">Ishlatish mumkin</div><div class="v">{{ free|pul }}</div>{% if sent or pending_total %}<div class="muted">{% if sent %}Bankka topshirilgan, tasdiq kutmoqda: {{ sent|pul }}{% endif %}{% if sent and pending_total %}<br>{% endif %}{% if pending_total %}Tasdiq kutayotgan xarajat: {{ pending_total|pul }}{% endif %}</div>{% endif %}</div>
-  <div><div class="k">Bugun kirdi</div><div class="v">{{ today_in|pul }}</div></div>
-  <div><div class="k">Bugun chiqdi</div><div class="v">{{ today_out|pul }}</div></div>
+<div class="home-top">
+<section class="hero"><div class="line"><span>Kassada</span><span class="date">{{ today_date|date:"d.m.Y" }}</span></div>
+  <div class="big">{{ account.balance|pul }} <small>so'm</small></div>
+  <div class="road" aria-hidden="true"></div>
+  <div class="pairs"><div><span>Ishlatish mumkin</span><b>{{ free|pul }}</b></div><div><span>Bankka topshirilgan, tasdiq kutmoqda</span><b>{{ sent|pul }}</b></div>{% if pending_total %}<div><span>Tasdiq kutayotgan xarajat</span><b>{{ pending_total|pul }}</b></div>{% endif %}</div>
+</section>
+<section class="stats">
+  <div><span>Bugun kirdi</span><b>{{ today_in|pul }}</b></div>
+  <div><span>Bugun chiqdi</span><b>{{ today_out|pul }}</b></div>
+  <a href="#kelgan"><span>Qabul qilish kerak</span><b class="{% if to_accept %}warn{% endif %}">{{ to_accept|length }} ta</b></a>
+  <a href="{% url 'cash' %}#bank-tolov"><span>Karta va bank to'lovlari</span><b class="{% if bank_payments %}warn{% endif %}">{{ bank_payments }} ta</b></a>
+</section>
 </div>
+<section class="quick-sec"><h2>Tezkor amallar</h2><div class="quick">
+  <a href="{% url 'cash' %}#filialga"><svg class="ic q-blue" aria-hidden="true"><use href="#i-send"/></svg><span>Filialga pul</span></a>
+  <a href="{% url 'cash' %}#bankka"><svg class="ic q-purple" aria-hidden="true"><use href="#i-building"/></svg><span>Bankka topshirish</span></a>
+  <a href="{% url 'expenses' %}#yozish"><svg class="ic q-orange" aria-hidden="true"><use href="#i-receipt"/></svg><span>Xarajat yozish</span></a>
+  <a href="{% url 'pay-search' %}"><svg class="ic q-amber" aria-hidden="true"><use href="#i-wallet"/></svg><span>To'lov olish</span></a>
+  <a href="{% url 'enroll' %}"><svg class="ic q-green" aria-hidden="true"><use href="#i-user-add"/></svg><span>Yangi o'quvchi</span></a>
+  <a href="{% url 'cashbook' %}"><svg class="ic q-brown" aria-hidden="true"><use href="#i-book"/></svg><span>Kassa daftari</span></a>
+  <a href="{% url 'students' %}"><svg class="ic q-green" aria-hidden="true"><use href="#i-users"/></svg><span>O'quvchilar</span></a>
+  <a href="{% url 'cash' %}"><svg class="ic q-gray" aria-hidden="true"><use href="#i-scale"/></svg><span>Kassalar</span></a>
+</div></section>
 <div class="row">
   <section class="wide" style="display:flex;flex-direction:column;gap:18px">
-    <div class="card">
+    <div class="card" id="kelgan">
       <div class="title"><h2>Kelgan pul: sanab, qabul qiling</h2></div>
       {% for t in to_accept %}
       <div class="item">
@@ -43,7 +59,6 @@
       {% for t in waiting %}<div class="item"><div class="grow">{{ t.to_label }} <span class="muted">· {{ t.sent_at|date:"d.m" }}</span><br><span class="mono">{{ t.amount|pul }}</span></div><span class="badge wait">{{ t.waiting_label }}</span></div>
       {% empty %}<div class="empty">Yo'q.</div>{% endfor %}
     </div>
-    {% if bank_payments %}<div class="card"><a class="item link" href="{% url 'cash' %}"><span class="grow">Tasdiq kutayotgan karta va bank to'lovlari</span><span class="badge wait">{{ bank_payments }}</span></a></div>{% endif %}
   </section>
 </div>
 {% endblock %}

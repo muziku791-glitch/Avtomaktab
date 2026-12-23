@@ -18,19 +18,19 @@
   <div><div class="k">Shartnoma</div><div class="v">{{ e.total_due|pul }}</div></div>
   <div><div class="k">To'langan</div><div class="v">{{ e.paid|pul }}</div></div>
   <div><div class="k">Qarz</div><div class="v {% if e.debt > 0 %}danger{% endif %}">{{ e.debt|pul }}</div></div>
-  <div><div class="k">Telefon</div><div class="v" style="font-size:16px">{{ e.student.phone|default:"—" }}</div></div>
+  <div><div class="k">Telefon</div><div class="v" style="font-size:15px;white-space:nowrap">{{ e.student.phone|default:"—" }}</div></div>
 </div>
 <div class="row">
   <section class="card wide">
     <div class="title"><h2>To'lovlar</h2></div>
     <div class="scroll"><table>
-      <thead><tr><th>Sana</th><th>Turi</th><th class="num">Summa</th><th>Holat</th><th>Kassir</th><th>Fayl</th><th>Chek</th></tr></thead>
+      <thead><tr><th>Sana</th><th>Turi</th><th class="num">Summa</th><th>Holat</th><th>Kassir</th><th>Chek</th></tr></thead>
       <tbody>{% for p in payments %}
         <tr><td>{{ p.created_at|date:"d.m.Y H:i" }}</td><td>{{ p.get_method_display }}</td><td class="num mono">{{ p.amount|pul }}</td>
           <td><span class="badge {% if p.status == 'confirmed' %}ok{% elif p.status == 'pending' %}wait{% else %}no{% endif %}">{{ p.get_status_display }}</span></td>
-          <td>{{ p.created_by }}</td><td>{% for a in p.attachments.all %}<a href="{{ a.file.url }}">fayl</a> {% empty %}{{ p.receipt_number }}{% endfor %}</td><td>{% if p.status != 'rejected' %}<a href="{% url 'receipt' p.pk %}">Chop etish</a>{% endif %}</td></tr>
-      {% empty %}<tr><td colspan="7" class="empty">{% if e.carried_over %}Dasturda hali yangi to'lov yo'q.{% else %}To'lov yo'q.{% endif %}</td></tr>{% endfor %}
-      {% if e.carried_over %}<tr><td>{{ e.date|date:"d.m.Y" }}</td><td>{% if e.is_opening %}Dasturgacha to'langan{% else %}Oldingi guruhdan o'tgan{% endif %}</td><td class="num mono">{{ e.carried_over|pul }}</td><td><span class="badge">Kassaga tushmagan</span></td><td>{{ e.created_by }}</td><td></td><td></td></tr>{% endif %}</tbody>
+          <td>{{ p.created_by }}</td><td>{% for a in p.attachments.all %}<a href="{{ a.file.url }}">fayl</a> {% empty %}{% if p.receipt_number %}{{ p.receipt_number }} {% endif %}{% endfor %}{% if p.status != 'rejected' %}<a href="{% url 'receipt' p.pk %}">Chop etish</a>{% endif %}</td></tr>
+      {% empty %}<tr><td colspan="6" class="empty">{% if e.carried_over %}Dasturda hali yangi to'lov yo'q.{% else %}To'lov yo'q.{% endif %}</td></tr>{% endfor %}
+      {% if e.carried_over %}<tr><td>{{ e.date|date:"d.m.Y" }}</td><td>{% if e.is_opening %}Dasturgacha to'langan{% else %}Oldingi guruhdan o'tgan{% endif %}</td><td class="num mono">{{ e.carried_over|pul }}</td><td><span class="badge">Kassaga tushmagan</span></td><td>{{ e.created_by }}</td><td></td></tr>{% endif %}</tbody>
     </table></div>
     {% if refunds %}<div class="title" style="border-top:1px solid var(--line)"><h2>Qaytarish so'rovlari</h2></div>
     {% for r in refunds %}<div class="item"><span class="grow">{{ r.reason }}</span><span class="mono">{{ r.requested_amount|pul }}</span><span class="badge">{{ r.get_status_display }}</span></div>{% endfor %}{% endif %}
@@ -43,7 +43,7 @@
     </form>
     {% endif %}
   {% if e.status == 'active' %}
-    <form method="post" enctype="multipart/form-data" class="card">{% csrf_token %}<input type="hidden" name="action" value="pay">
+    <form method="post" enctype="multipart/form-data" class="card" id="tolov">{% csrf_token %}<input type="hidden" name="action" value="pay">
       <div class="title"><h2>To'lov qabul qilish</h2></div>
       <div class="body"><div class="form" style="grid-template-columns:1fr">{% include "web/_form.html" with form=pay_form %}</div><br><button class="btn primary">Kirim qilish</button></div>
     </form>

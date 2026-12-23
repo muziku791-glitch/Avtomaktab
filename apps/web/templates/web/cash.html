@@ -29,7 +29,7 @@
     </div>
 
     {% if pending_payments %}
-    <div class="card">
+    <div class="card" id="bank-tolov">
       <div class="title"><h2>Bank to'lovlari: ko'chirma bilan solishtiring</h2></div>
       {% for p in pending_payments %}
       <div class="item">
@@ -57,13 +57,13 @@
   {% if is_branch or can_deposit or can_withdraw %}
   <section class="narrow">
     {% if is_branch %}
-    <form method="post" class="card">{% csrf_token %}<input type="hidden" name="action" value="send">
+    <form method="post" class="card" id="yuborish">{% csrf_token %}<input type="hidden" name="action" value="send">
       <div class="title"><h2>Savdo pulini yuborish</h2></div>
       <div class="body"><div class="form" style="grid-template-columns:1fr">{% include "web/_form.html" with form=send_form %}</div>
       <p class="muted">Markaziy kassaga yoki inkassatsiya bilan bank hisobiga. Pul tasdiqlanguncha savdo kassasi qoldig'ida turadi, lekin uni qayta yuborib bo'lmaydi.</p>
       <button class="btn primary">Yuborish</button></div>
     </form>
-    <form method="post" class="card">{% csrf_token %}<input type="hidden" name="action" value="return">
+    <form method="post" class="card" id="qaytarish">{% csrf_token %}<input type="hidden" name="action" value="return">
       <div class="title"><h2>Xarajat qoldig'ini qaytarish</h2></div>
       <div class="body"><div class="form" style="grid-template-columns:1fr">{% include "web/_form.html" with form=return_form %}</div>
       <p class="muted">Xarajat kassasida ortgan pul markaziy kassaga qaytadi.</p>
@@ -71,7 +71,7 @@
     </form>
     {% endif %}
     {% if can_deposit %}
-    <form method="post" class="card">{% csrf_token %}<input type="hidden" name="action" value="deposit">
+    <form method="post" class="card" id="filialga">{% csrf_token %}<input type="hidden" name="action" value="deposit">
       <div class="title"><h2>Filialga oylik xarajat puli</h2></div>
       <div class="body"><div class="form" style="grid-template-columns:1fr">{% include "web/_form.html" with form=deposit_form %}</div>
       <p class="muted">Markaziy kassadan filial xarajat kassasiga. Filial menejeri qabul qilgach tushadi.</p>
