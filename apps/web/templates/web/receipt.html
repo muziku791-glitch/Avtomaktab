@@ -1,0 +1,50 @@
+{% load pul %}<!doctype html>
+<html lang="uz">
+<head>
+{% include "web/partials/head.html" %}
+<title>Chek №{{ p.pk }} · {{ e.student }}</title>
+<style>
+body{background:#e9edf4;color:#000}
+.receipt{width:76mm;margin:16px auto;background:#fff;padding:5mm 4mm;font-size:12px;line-height:1.45}
+.receipt h1{font-size:16px;text-align:center;margin:0}.receipt .c{text-align:center}
+.receipt hr{border:0;border-top:1px dashed #000;margin:8px 0}
+.receipt dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:3px 10px}.receipt dt{color:#333}.receipt dd{margin:0;text-align:right;font-weight:600;overflow-wrap:anywhere}
+.receipt .sum{font-size:20px;font-weight:800;text-align:center;margin:4px 0}
+.receipt .sign{display:flex;gap:6px;margin-top:16px}.receipt .sign span{flex:1;border-top:1px solid #000;padding-top:3px;font-size:10px;text-align:center}
+.bar{display:flex;gap:8px;justify-content:center;padding:14px}
+@page{margin:4mm}
+@media print{body{background:#fff}.bar{display:none}.receipt{margin:0 auto;padding:0}}
+</style>
+</head>
+<body>
+<div class="bar"><button class="btn primary" type="button" onclick="window.print()">Chop etish</button><a class="btn" href="{% url 'enrollment' e.pk %}">O'quvchi sahifasi</a></div>
+<div class="receipt">
+  <h1>IMKON AVTOMAKTABI</h1>
+  <div class="c">{{ e.group.branch }}{% if e.group.branch.address %}<br>{{ e.group.branch.address }}{% endif %}{% if e.group.branch.phone %}<br>{{ e.group.branch.phone }}{% endif %}</div>
+  <hr>
+  <div class="c"><b>To'lov cheki № {{ p.pk }}</b><br>{{ p.created_at|date:"d.m.Y H:i" }}</div>
+  <hr>
+  <dl>
+    <dt>O'quvchi</dt><dd>{{ e.student }}{% if e.student.middle_name %} {{ e.student.middle_name }}{% endif %}</dd>
+    <dt>Guruh</dt><dd>{{ e.group.number }} ({{ e.group.category }})</dd>
+    {% if e.contract_number %}<dt>Shartnoma</dt><dd>{{ e.contract_number }}</dd>{% endif %}
+    <dt>To'lov turi</dt><dd>{{ p.get_method_display }}</dd>
+  </dl>
+  <hr>
+  <div class="sum">{{ p.amount|pul }} so'm</div>
+  <div class="c">{{ words }}</div>
+  {% if p.status == 'pending' %}<div class="c"><b>Bank tasdig'i kutilmoqda</b></div>{% endif %}
+  <hr>
+  <dl>
+    <dt>Shartnoma summasi</dt><dd>{{ e.total_due|pul }}</dd>
+    <dt>Jami to'langan</dt><dd>{{ e.paid|pul }}</dd>
+    <dt>Qolgan qarz</dt><dd>{{ e.debt|pul }}</dd>
+  </dl>
+  <div class="c" style="font-size:10px">{{ printed|date:"d.m.Y H:i" }} holatiga</div>
+  <hr>
+  <dl><dt>Qabul qildi</dt><dd>{{ p.created_by }}</dd></dl>
+  <div class="sign"><span>Kassir imzosi</span><span>O'quvchi imzosi</span></div>
+  <div class="c" style="font-size:10px;margin-top:10px">Ichki to'lov hujjati. Fiskal chek o'rnini bosmaydi.</div>
+</div>
+</body>
+</html>

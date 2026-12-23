@@ -72,6 +72,8 @@ def _describe(entries):
             if e.amount > 0 and e.account_id == t.from_account_id:
                 text += " (rad etildi, pul qaytdi)" if t.status == CashTransfer.Status.REJECTED else " (tasdiqlanguncha kassada)"
             kind = t.get_kind_display()
+        elif e.doc_type in ("openingbalance", "importjob"):
+            kind = "Boshlang'ich qoldiq"
         elif e.doc_type == "refund" and e.doc_id in refunds:
             kind, text = "Pul qaytarish", str(refunds[e.doc_id].enrollment.student)
         elif e.doc_type == "externalschoolpayment" and e.doc_id in schools:

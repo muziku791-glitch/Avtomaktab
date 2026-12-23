@@ -4,7 +4,7 @@
 {% block content %}
 <div class="head">
   <h1>{% if group %}{{ group.number }}-guruh o'quvchilari <span class="muted" style="font-size:15px">{{ group.branch }}</span>{% else %}O'quvchilar va shartnomalar{% endif %}</h1>
-  <div class="filters">{% if group %}<a class="btn" href="{% url 'students' %}">Hamma o'quvchilar</a>{% endif %}{% if can.payments %}<a class="btn primary" href="{% url 'enroll' %}">+ O'quvchi qabul qilish</a>{% endif %}</div>
+  <div class="filters">{% if group %}<a class="btn" href="{% url 'students' %}">Hamma o'quvchilar</a>{% endif %}{% if can.payments or can.accounting or can.import_data %}<a class="btn" href="{% url 'old-student' %}">Eski o'quvchi</a>{% endif %}{% if can.payments %}<a class="btn primary" href="{% url 'enroll' %}">+ O'quvchi qabul qilish</a>{% endif %}</div>
 </div>
 <section class="card">
   <form class="title filters" method="get">

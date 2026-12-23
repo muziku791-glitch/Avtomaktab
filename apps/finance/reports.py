@@ -55,7 +55,7 @@ def period_summary(date_from, date_to, branch=None, debts=None):
     expenses = by_branch(docs(Expense).annotate(b=Coalesce("for_branch", "account__branch")), "b")
     schools = docs(ExternalSchoolPayment).aggregate(s=Sum("amount"))["s"] or Decimal(0)
     new = {}
-    for bid in Enrollment.objects.filter(date__gte=date_from, date__lte=date_to, transfer_in__isnull=True).values_list("group__branch", flat=True):
+    for bid in Enrollment.objects.filter(date__gte=date_from, date__lte=date_to, transfer_in__isnull=True, is_opening=False).values_list("group__branch", flat=True):
         new[bid] = new.get(bid, 0) + 1
     debt = {}
     for r in group_debts(branch) if debts is None else debts:

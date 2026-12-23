@@ -49,6 +49,32 @@ class EnrollForm(forms.Form):
         return data
 
 
+class OldStudentForm(forms.Form):
+    """Dastur ishga tushishidan oldin o'qiyotgan o'quvchi."""
+
+    group = forms.ModelChoiceField(label="Guruh", queryset=Group.objects.none())
+    last_name = forms.CharField(label="Familiya", max_length=80)
+    first_name = forms.CharField(label="Ism", max_length=80)
+    middle_name = forms.CharField(label="Otasining ismi", max_length=80, required=False)
+    phone = forms.CharField(label="Telefon", max_length=32, required=False)
+    price = forms.DecimalField(label="Shartnoma narxi (bo'sh bo'lsa guruh narxi)", required=False, min_value=0)
+    discount = forms.DecimalField(label="Chegirma", required=False, min_value=0)
+    paid = forms.DecimalField(label="Shu kungacha to'lagani", required=False, min_value=0,
+                              help_text="Bu pul kassaga tushmaydi, faqat qarzini kamaytiradi.")
+    date = forms.DateField(label="Shartnoma sanasi (bo'sh bo'lsa guruh boshlangan kun)", required=False, widget=DATE)
+    contract_number = forms.CharField(label="Shartnoma raqami", max_length=40, required=False)
+    pinfl = forms.CharField(label="JSHSHIR", max_length=14, required=False)
+    passport = forms.CharField(label="Pasport", max_length=20, required=False)
+    birth_date = forms.DateField(label="Tug'ilgan sana", required=False, widget=DATE)
+
+    def __init__(self, *args, groups=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["group"].queryset = groups
+
+    def clean_pinfl(self):
+        return _check_pinfl(self.cleaned_data.get("pinfl"))
+
+
 class PaymentForm(forms.Form):
     amount = forms.DecimalField(label="Summa", min_value=1)
     method = forms.ChoiceField(label="To'lov turi", choices=PaymentMethod.choices, initial=PaymentMethod.CASH)

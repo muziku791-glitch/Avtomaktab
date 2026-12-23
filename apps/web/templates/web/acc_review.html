@@ -19,7 +19,7 @@
           Qabul qildi: {{ e.created_by }}, {{ e.date|date:"d.m.Y" }}</span></td>
         <td>{{ e.group.number }} · {{ e.group.category }}<br><span class="muted">{{ e.group.branch }}</span></td>
         <td><div class="checks">{% for label, ok in e.checks %}<span class="chk {% if not ok %}no{% endif %}">{% if ok %}✓{% else %}✗{% endif %} {{ label }}</span>{% endfor %}</div></td>
-        <td class="num mono">{{ e.paid|pul }}</td>
+        <td class="num mono">{{ e.paid|pul }}{% if e.is_opening %}<br><span class="badge wait">Eski o'quvchi: oldin to'lagani {{ e.carried_over|pul }}, tekshiring</span>{% endif %}</td>
         <td class="wrap">
           {% if e.review_status != 'pending' %}<span class="badge {% if e.review_status == 'approved' %}ok{% else %}no{% endif %}">{{ e.get_review_status_display }}</span>{% if e.review_comment %} <span class="muted">{{ e.review_comment }}</span>{% endif %}<br>{% endif %}
           <form method="post" action="{% url 'review-action' e.pk %}" class="row-actions">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">

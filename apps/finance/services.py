@@ -22,7 +22,7 @@ from django.db.models import Sum
 from django.utils import timezone
 
 from apps.accounts.models import Branch
-from apps.students.models import Enrollment, ExternalSchool, GroupTransfer
+from apps.students.models import Enrollment, ExternalSchool, GroupTransfer, Student
 
 from . import notify
 from .models import (
@@ -77,6 +77,10 @@ def _locked_balance(account: CashAccount) -> Decimal:
     return Decimal(account.balance)
 
 
+def lock_account(account: CashAccount):
+    CashAccount.objects.select_for_update().filter(pk=account.pk).first()
+
+
 def get_account(branch: Branch, kind: str) -> CashAccount:
     if kind == CashAccount.Kind.CENTRAL_BANK:
         # Bir nechta bank hisobi bo'lishi mumkin: birinchisi asosiy hisob.
@@ -127,6 +131,101 @@ def _debited(transfer: CashTransfer) -> Decimal:
 
 def central_branch() -> Branch:
     return Branch.objects.get(is_central=True)
+
+
+# --- boshlang'ich ma'lumot (dastur ishga tushganda) --------------------------
+
+OPENING_DOCS = ("openingbalance", "importjob")
+
+
+def opening_state(account: CashAccount) -> dict:
+    """Kassaning boshlang'ich qoldig'i: kiritilganmi va hali tuzatsa bo'ladimi."""
+    opening = account.entries.filter(doc_type__in=OPENING_DOCS)
+    entered = opening.exists()
+    return {
+        "entered": entered,
+        "amount": opening.aggregate(s=Sum("amount"))["s"] or Decimal(0),
+        "editable": not entered or not account.entries.exclude(doc_type__in=OPENING_DOCS).exists(),
+    }
+
+
+@transaction.atomic
+def set_opening_balance(*, account: CashAccount, amount, user) -> Decimal:
+    """Kassa yoki bankda dastur ishga tushganda turgan pul. Har kassaga bir marta yoziladi.
+
+    Kassada boshqa harakat boshlanmagan bo'lsa, xatoni tuzatsa bo'ladi: farqi alohida yozuv bo'lib tushadi.
+    """
+    _require(user, "accounting", "import_data")
+    amount = Decimal(amount)
+    if amount < 0:
+        raise ValidationError("Qoldiq manfiy bo'lishi mumkin emas.")
+    lock_account(account)
+    state = opening_state(account)
+    if not state["editable"]:
+        raise ValidationError(f"{account}: boshlang'ich qoldiq yozilgan va kassa ishlay boshlagan, endi o'zgartirib bo'lmaydi.")
+    diff = amount - state["amount"]
+    if diff:
+        LedgerEntry.objects.create(
+            account=account, amount=diff, doc_type="openingbalance", doc_id=account.pk, created_by=user,
+            comment="Boshlang'ich qoldiq tuzatildi" if state["entered"] else "Boshlang'ich qoldiq (qo'lda)",
+        )
+    return amount
+
+
+@transaction.atomic
+def add_old_student(*, group, student_data: dict, price, discount, paid, date, contract_number="", user) -> Enrollment:
+    """Dastur ishga tushishidan oldin o'qiyotgan o'quvchi. Oldingi to'lovi kassaga tushmaydi, faqat qarzini kamaytiradi.
+
+    Buxgalter kiritsa darhol tasdiqlangan bo'ladi; filial kiritsa oldingi to'lovini bosh buxgalter tekshiradi.
+    """
+    _require(user, "payments", "accounting", "import_data")
+    _require_branch(user, group.branch)
+    price, discount, paid = Decimal(price), Decimal(discount or 0), Decimal(paid or 0)
+    if discount > price:
+        raise ValidationError("Chegirma shartnoma narxidan katta.")
+    if paid > price - discount:
+        raise ValidationError("To'langan summa shartnoma summasidan katta.")
+    # Ikki marta bosilganda yoki ikki kishi kiritganda takror yozilmasligi uchun guruhni bloklaymiz.
+    type(group).objects.select_for_update().filter(pk=group.pk).first()
+    active = Enrollment.objects.filter(status=Enrollment.Status.ACTIVE)
+    pinfl = student_data.get("pinfl") or ""
+    if pinfl and active.filter(student__pinfl=pinfl).exists():
+        raise ValidationError("Bu JSHSHIR bilan faol o'quvchi allaqachon bor.")
+    same = active.filter(group=group, student__last_name__iexact=student_data["last_name"], student__first_name__iexact=student_data["first_name"])
+    if any(not (pinfl and e.student.pinfl) for e in same.select_related("student")):
+        raise ValidationError("Bu guruhda shu ismli o'quvchi allaqachon bor. Boshqa odam bo'lsa, ikkalasiga JSHSHIR kiriting.")
+    trusted = user.can("accounting") or user.can("import_data")
+    now = timezone.now()
+    return Enrollment.objects.create(
+        student=Student.objects.create(**student_data), group=group, contract_number=contract_number,
+        price=price, discount=discount, carried_over=paid, is_opening=True, date=date, created_by=user,
+        review_status=Enrollment.Review.APPROVED if trusted else Enrollment.Review.PENDING,
+        review_comment="Eski o'quvchi", reviewed_by=user if trusted else None, reviewed_at=now if trusted else None,
+    )
+
+
+def can_delete_old_student(user, enrollment: Enrollment) -> bool:
+    if not enrollment.is_opening or enrollment.status != Enrollment.Status.ACTIVE:
+        return False
+    if not user.sees_all_branches and user.branch_id != enrollment.group.branch_id:
+        return False
+    if not (user.can("accounting") or user.can("import_data")
+            or (enrollment.created_by_id == user.pk and enrollment.review_status != Enrollment.Review.APPROVED)):
+        return False
+    return not (enrollment.payments.exists() or enrollment.refunds.exists() or enrollment.transfers_out.exists())
+
+
+@transaction.atomic
+def delete_old_student(*, enrollment: Enrollment, user) -> bool:
+    """Xato kiritilgan eski o'quvchini o'chirish: faqat hali pul harakati bo'lmagan bo'lsa."""
+    enrollment = Enrollment.objects.select_for_update().get(pk=enrollment.pk)
+    if not can_delete_old_student(user, enrollment):
+        raise ValidationError("Bu o'quvchini o'chirib bo'lmaydi.")
+    student = enrollment.student
+    enrollment.delete()
+    if not student.enrollments.exists():
+        student.delete()
+    return True
 
 
 # --- o'quvchi to'lovlari ----------------------------------------------------

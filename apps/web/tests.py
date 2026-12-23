@@ -57,7 +57,7 @@ class WebFlowTests(TestCase):
             "first_payment": "2000000", "method": "cash", "discount": "0",
         })
         e = Enrollment.objects.get(student__last_name="Aliyev")
-        self.assertRedirects(r, reverse("enrollment", args=[e.pk]))
+        self.assertRedirects(r, f"{reverse('enrollment', args=[e.pk])}?chek={e.payments.get().pk}")
         self.assertEqual(e.debt, Decimal(2_000_000))
         self.assertEqual(get_account(self.b1, CashAccount.Kind.BRANCH_INCOME).balance, Decimal(2_000_000))
 
@@ -257,6 +257,84 @@ class WebFlowTests(TestCase):
         self.assertEqual((r.context["income"].balance, r.context["income_sent"], r.context["income_free"]), (2_000_000, 500_000, 1_500_000))
         self.assertContains(r, "Yuborish mumkin")
         self.assertContains(self.client.get(reverse("cash")), "Yuborilgan, tasdiq kutmoqda")
+
+    OLD = {"last_name": "Eskiyev", "first_name": "Ali", "price": "4000000", "paid": "2500000", "date": "2026-11-01"}
+
+    def test_old_student_does_not_touch_cash_or_profit(self):
+        from apps.finance.reports import period_summary
+        self.login(self.buh)
+        r = self.client.post(reverse("old-student"), {**self.OLD, "group": self.g101.pk})
+        self.assertRedirects(r, f"{reverse('old-student')}?guruh={self.g101.pk}")
+        e = Enrollment.objects.get()
+        self.assertEqual((e.paid, e.debt, e.review_status, e.is_opening), (2_500_000, 1_500_000, "approved", True))
+        self.assertEqual(get_account(self.b1, CashAccount.Kind.BRANCH_INCOME).balance, 0)
+        total = period_summary(date(2026, 11, 1), date(2027, 12, 31))["total"]
+        self.assertEqual((total["income"], total["new_students"]), (0, 0))
+        self.assertContains(self.client.get(reverse("enrollment", args=[e.pk])), "Dasturgacha to")
+        # Ikkinchi marta bosilsa takror yozilmaydi.
+        self.client.post(reverse("old-student"), {**self.OLD, "group": self.g101.pk})
+        self.assertEqual(Enrollment.objects.count(), 1)
+        self.client.post(reverse("old-student"), {**self.OLD, "last_name": "Ortiq", "paid": "5000000", "group": self.g101.pk})
+        self.assertEqual(Enrollment.objects.count(), 1)
+
+    def test_branch_old_student_goes_to_accountant_and_can_be_removed(self):
+        g2 = Group.objects.create(number="201", branch=self.b2, category=self.g101.category, start_date=date(2026, 12, 10), price=1)
+        self.login(self.k1)
+        self.client.post(reverse("old-student"), {**self.OLD, "group": g2.pk})
+        self.assertEqual(Enrollment.objects.count(), 0)
+        self.client.post(reverse("old-student"), {**self.OLD, "group": self.g101.pk})
+        e = Enrollment.objects.get()
+        self.assertEqual(e.review_status, "pending")
+        self.login(self.k2)
+        self.assertEqual(self.client.post(reverse("enrollment", args=[e.pk]), {"action": "delete_old"}).status_code, 403)
+        self.login(self.buh)
+        self.assertContains(self.client.get(reverse("review-queue")), "Eski o")
+        self.login(self.k1)
+        self.client.post(reverse("enrollment", args=[e.pk]), {"action": "pay", "pay-amount": "100000", "pay-method": "cash"})
+        self.client.post(reverse("enrollment", args=[e.pk]), {"action": "delete_old"})
+        self.assertEqual(Enrollment.objects.count(), 1)  # to'lovi borni o'chirib bo'lmaydi
+        self.client.post(reverse("old-student"), {**self.OLD, "last_name": "Xato", "group": self.g101.pk})
+        x = Enrollment.objects.get(student__last_name="Xato")
+        self.client.post(reverse("enrollment", args=[x.pk]), {"action": "delete_old"})
+        self.assertFalse(Enrollment.objects.filter(pk=x.pk).exists())
+
+    def test_opening_balance_once_then_locked(self):
+        from apps.finance.services import _post
+        self.login(self.k1)
+        self.assertEqual(self.client.get(reverse("opening-balances")).status_code, 403)
+        self.login(self.buh)
+        self.assertContains(self.client.get(reverse("opening-balances")), "Filial 1")
+        acc = get_account(self.b1, CashAccount.Kind.BRANCH_INCOME)
+        save = lambda v: self.client.post(reverse("opening-balances"), {"account": acc.pk, "amount": v})  # noqa: E731
+        save("1 500 000")
+        self.assertEqual(acc.balance, 1_500_000)
+        save("1200000")
+        self.assertEqual(acc.balance, 1_200_000)
+        for bad in ("abc", "-5", "NaN", ""):
+            save(bad)
+        self.assertEqual(acc.balance, 1_200_000)
+        _post(acc, Decimal(100_000), self.g101, self.k1)
+        save("9000000")
+        self.assertEqual(acc.balance, 1_300_000)
+        self.login(self.director)
+        self.assertEqual(self.client.get(reverse("dashboard")).context["today"]["income"], 0)
+
+    def test_receipt(self):
+        self.login(self.k1)
+        r = self.client.post(reverse("enroll"), {"last_name": "Aliyev", "first_name": "Vali", "group": self.g101.pk,
+                                                 "first_payment": "1250000", "method": "cash", "discount": "0"}, follow=True)
+        self.assertContains(r, "Chekni chop etish")
+        e = Enrollment.objects.get()
+        p = e.payments.get()
+        r = self.client.get(reverse("receipt", args=[p.pk]))
+        self.assertContains(r, "Bir million ikki yuz ellik ming so&#x27;m")
+        self.assertContains(r, "2\xa0750\xa0000")
+        self.login(self.k2)
+        self.assertEqual(self.client.get(reverse("receipt", args=[p.pk])).status_code, 403)
+        p.status = "rejected"
+        p.save()
+        self.login(self.k1)
+        self.assertRedirects(self.client.get(reverse("receipt", args=[p.pk])), reverse("enrollment", args=[e.pk]))
 
 
 class SettingsTests(TestCase):
