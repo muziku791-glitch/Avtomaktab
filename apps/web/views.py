@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -6,10 +7,12 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
+from apps.accounts.models import Branch
 from apps.finance import services
 from apps.finance.models import (
     CashAccount, CashTransfer, Expense, ExpenseRequest, Payment, PaymentAttachment, Refund, Supplier,
@@ -19,7 +22,7 @@ from apps.finance.reports import period_summary
 from apps.students.models import Enrollment, Group, Student
 
 from .forms import (
-    BankMoveForm, DepositForm, EnrollForm, ExpenseForm, ExpenseRequestForm, GroupTransferForm, PaymentForm, RefundForm, ReturnForm,
+    BankMoveForm, DepositForm, EnrollForm, ExpenseForm, ExpenseRequestForm, GroupTransferForm, OldStudentForm, PaymentForm, RefundForm, ReturnForm,
     SendMoneyForm, StudentDocsForm,
 )
 
@@ -216,6 +219,7 @@ def enroll(request):
                     price=d["price"] if d["price"] is not None else d["group"].price,
                     discount=d["discount"] or 0, date=timezone.localdate(), created_by=user,
                 )
+                payment = None
                 if d["first_payment"]:
                     payment = services.receive_payment(enrollment=enrollment, amount=d["first_payment"], method=d["method"], user=user)
                     if d["attachment"]:
@@ -224,8 +228,80 @@ def enroll(request):
             messages.error(request, "; ".join(getattr(exc, "messages", [str(exc)])))
         else:
             messages.success(request, f"{student} {enrollment.group.number}-guruhga qabul qilindi. Hujjatlarni bosh buxgalter tekshiradi.")
-            return redirect("enrollment", pk=enrollment.pk)
+            url = reverse("enrollment", args=[enrollment.pk])
+            return redirect(f"{url}?chek={payment.pk}" if payment else url)
     return render(request, "web/enroll.html", {"form": form})
+
+
+@login_required
+def old_student(request):
+    """Eski o'quvchini qo'lda kiritish: ketma-ket kiritish uchun guruh saqlanib qoladi."""
+    user = request.user
+    _need_any(user, "payments", "accounting", "import_data")
+    groups = Group.objects.select_related("branch", "category")
+    if not user.sees_all_branches:
+        groups = groups.filter(branch=user.branch)
+    group_id = request.GET.get("guruh", "")
+    form = OldStudentForm(request.POST or None, groups=groups, initial={"group": group_id if group_id.isdigit() else None})
+    if request.method == "POST" and form.is_valid():
+        d = form.cleaned_data
+        e = _run(request, services.add_old_student, f"{d['last_name']} {d['first_name']} kiritildi. Keyingisini yozishingiz mumkin.",
+                 group=d["group"], price=d["price"] if d["price"] is not None else d["group"].price, discount=d["discount"], paid=d["paid"],
+                 date=d["date"] or d["group"].start_date, contract_number=d["contract_number"], user=user,
+                 student_data={k: d[k] for k in ("last_name", "first_name", "middle_name", "phone", "pinfl", "passport", "birth_date")})
+        if e:
+            return redirect(f"{request.path}?guruh={d['group'].pk}")
+    recent = Enrollment.objects.filter(is_opening=True).select_related("student", "group__branch").order_by("-id")
+    if not user.sees_all_branches:
+        recent = recent.filter(group__branch=user.branch)
+    return render(request, "web/old_student.html", {
+        "form": form, "recent": recent[:15], "count": recent.count(),
+        "needs_review": not (user.can("accounting") or user.can("import_data")),
+    })
+
+
+@login_required
+def opening_balances(request):
+    """Boshlang'ich qoldiqlar: dastur ishga tushganda kassa va bankda turgan pul."""
+    user = request.user
+    _need_any(user, "accounting", "import_data")
+    if not user.sees_all_branches:
+        raise PermissionDenied
+    K = CashAccount.Kind
+    for b in Branch.objects.filter(is_active=True):
+        for kind in ([K.CENTRAL_CASH] if b.is_central else [K.BRANCH_INCOME, K.BRANCH_EXPENSE]):
+            services.get_account(b, kind)
+    if request.method == "POST":
+        account = get_object_or_404(CashAccount, pk=request.POST.get("account"))
+        raw = "".join(request.POST.get("amount", "").split())
+        try:
+            amount = Decimal(raw.replace(",", "."))
+            if not amount.is_finite() or amount >= 10 ** 12:
+                raise InvalidOperation
+        except InvalidOperation:
+            messages.error(request, "Summani son bilan yozing.")
+        else:
+            _run(request, services.set_opening_balance, f"{account}: boshlang'ich qoldiq saqlandi.", account=account, amount=amount, user=user)
+        return redirect("opening-balances")
+    rows = [{"account": a, "label": f"Bank: {a}" if a.kind == K.CENTRAL_BANK else a.get_kind_display(), **services.opening_state(a)}
+            for a in visible_accounts(user)]
+    return render(request, "web/opening_balances.html", {"rows": rows, "has_bank": any(r["account"].kind == K.CENTRAL_BANK for r in rows)})
+
+
+@login_required
+def receipt(request, pk):
+    """To'lov cheki: 80 mm chek printeriga ham, oddiy A4 printerga ham tushadi."""
+    from .words import money_words
+
+    user = request.user
+    _need_any(user, "payments", "reports", "accounting")
+    p = get_object_or_404(Payment.objects.select_related("enrollment__student", "enrollment__group__branch", "enrollment__group__category", "branch", "created_by"), pk=pk)
+    if not user.sees_all_branches and p.enrollment.group.branch_id != user.branch_id:
+        raise PermissionDenied
+    if p.status == Payment.Status.REJECTED:
+        messages.error(request, "Rad etilgan to'lovga chek chiqarilmaydi.")
+        return redirect("enrollment", pk=p.enrollment_id)
+    return render(request, "web/receipt.html", {"p": p, "e": p.enrollment, "words": money_words(p.amount), "printed": timezone.now()})
 
 
 @login_required
@@ -269,7 +345,10 @@ def enrollment(request, pk):
                 if payment and d["attachment"]:
                     PaymentAttachment.objects.create(payment=payment, file=d["attachment"], uploaded_by=user)
                 if payment:
-                    return redirect("enrollment", pk=e.pk)
+                    return redirect(f"{reverse('enrollment', args=[e.pk])}?chek={payment.pk}")
+        elif action == "delete_old":
+            if _run(request, services.delete_old_student, "O'quvchi o'chirildi.", enrollment=e, user=user):
+                return redirect("students")
         elif action == "transfer":
             transfer_form = GroupTransferForm(request.POST, prefix="trf", groups=_groups_for(user).exclude(pk=e.group_id))
             if transfer_form.is_valid():
@@ -289,7 +368,8 @@ def enrollment(request, pk):
         "payments": e.payments.select_related("created_by").prefetch_related("attachments"),
         "refunds": e.refunds.all(),
         "pay_form": pay_form, "transfer_form": transfer_form, "refund_form": refund_form,
-        "docs_form": docs_form, "can_fix": can_fix,
+        "docs_form": docs_form, "can_fix": can_fix, "can_delete_old": services.can_delete_old_student(user, e),
+        "new_receipt": e.payments.filter(pk=request.GET["chek"]).first() if request.GET.get("chek", "").isdigit() else None,
         "show_debt": user.can("reports") or user.can("accounting") or user.can("payments"),
     }
     return render(request, "web/enrollment.html", ctx)

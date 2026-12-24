@@ -13,6 +13,7 @@
 {% elif e.mygov_at %}
 <div class="note">MyGov'ga yuklangan: sinf {{ e.mygov_class_number|default:"—" }}, toifa {{ e.mygov_category|default:e.group.category }}, instruktor {{ e.instructor_name|default:"—" }}, tugash {{ e.mygov_end_date|date:"d.m.Y"|default:"—" }}.</div>
 {% endif %}
+{% if new_receipt %}<div class="note" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><span style="flex:1">To'lov yozildi: <b class="mono">{{ new_receipt.amount|pul }}</b></span><a class="btn primary" href="{% url 'receipt' new_receipt.pk %}">Chekni chop etish</a></div>{% endif %}
 <div class="card kpis">
   <div><div class="k">Shartnoma</div><div class="v">{{ e.total_due|pul }}</div></div>
   <div><div class="k">To'langan</div><div class="v">{{ e.paid|pul }}</div></div>
@@ -23,12 +24,13 @@
   <section class="card wide">
     <div class="title"><h2>To'lovlar</h2></div>
     <div class="scroll"><table>
-      <thead><tr><th>Sana</th><th>Turi</th><th class="num">Summa</th><th>Holat</th><th>Kassir</th><th>Chek</th></tr></thead>
+      <thead><tr><th>Sana</th><th>Turi</th><th class="num">Summa</th><th>Holat</th><th>Kassir</th><th>Fayl</th><th>Chek</th></tr></thead>
       <tbody>{% for p in payments %}
         <tr><td>{{ p.created_at|date:"d.m.Y H:i" }}</td><td>{{ p.get_method_display }}</td><td class="num mono">{{ p.amount|pul }}</td>
           <td><span class="badge {% if p.status == 'confirmed' %}ok{% elif p.status == 'pending' %}wait{% else %}no{% endif %}">{{ p.get_status_display }}</span></td>
-          <td>{{ p.created_by }}</td><td>{% for a in p.attachments.all %}<a href="{{ a.file.url }}">fayl</a> {% empty %}{{ p.receipt_number }}{% endfor %}</td></tr>
-      {% empty %}<tr><td colspan="6" class="empty">To'lov yo'q.</td></tr>{% endfor %}</tbody>
+          <td>{{ p.created_by }}</td><td>{% for a in p.attachments.all %}<a href="{{ a.file.url }}">fayl</a> {% empty %}{{ p.receipt_number }}{% endfor %}</td><td>{% if p.status != 'rejected' %}<a href="{% url 'receipt' p.pk %}">Chop etish</a>{% endif %}</td></tr>
+      {% empty %}<tr><td colspan="7" class="empty">{% if e.carried_over %}Dasturda hali yangi to'lov yo'q.{% else %}To'lov yo'q.{% endif %}</td></tr>{% endfor %}
+      {% if e.carried_over %}<tr><td>{{ e.date|date:"d.m.Y" }}</td><td>{% if e.is_opening %}Dasturgacha to'langan{% else %}Oldingi guruhdan o'tgan{% endif %}</td><td class="num mono">{{ e.carried_over|pul }}</td><td><span class="badge">Kassaga tushmagan</span></td><td>{{ e.created_by }}</td><td></td><td></td></tr>{% endif %}</tbody>
     </table></div>
     {% if refunds %}<div class="title" style="border-top:1px solid var(--line)"><h2>Qaytarish so'rovlari</h2></div>
     {% for r in refunds %}<div class="item"><span class="grow">{{ r.reason }}</span><span class="mono">{{ r.requested_amount|pul }}</span><span class="badge">{{ r.get_status_display }}</span></div>{% endfor %}{% endif %}
@@ -52,6 +54,12 @@
     <form method="post" class="card">{% csrf_token %}<input type="hidden" name="action" value="refund">
       <div class="title"><h2>O'qishni tashlash va pul qaytarish</h2></div>
       <div class="body"><div class="form" style="grid-template-columns:1fr">{% include "web/_form.html" with form=refund_form %}</div><p class="muted">So'rov bosh buxgalterga boradi.</p><button class="btn danger">So'rov yuborish</button></div>
+    </form>
+  {% endif %}
+  {% if can_delete_old %}
+    <form method="post" class="card" onsubmit="return confirm('O\'quvchi butunlay o\'chirilsinmi?')">{% csrf_token %}<input type="hidden" name="action" value="delete_old">
+      <div class="title"><h2>Xato kiritilganmi?</h2></div>
+      <div class="body"><p class="muted" style="margin-top:0">Hali to'lov kiritilmagan eski o'quvchini o'chirib, qaytadan kiritsa bo'ladi.</p><button class="btn danger">O'chirish</button></div>
     </form>
   {% endif %}
   </section>

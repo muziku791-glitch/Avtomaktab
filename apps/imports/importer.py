@@ -12,6 +12,7 @@ from django.utils import timezone
 from openpyxl import load_workbook
 
 from apps.accounts.models import Branch
+from apps.finance import services
 from apps.finance.models import CashAccount, LedgerEntry, Supplier, SupplierBill
 from apps.staff.models import Employee
 from apps.students.models import Category, Enrollment, Group, Student, valid_pinfl
@@ -136,7 +137,7 @@ def _row_students(r, user):
     # faqat shartnomadagi "oldingi to'lov" sifatida qarzni kamaytiradi.
     Enrollment.objects.create(
         student=student, group=group, contract_number=_text(r[7]), price=price, discount=discount,
-        carried_over=paid, date=_date(r[11], "Shartnoma sanasi", required=False) or group.start_date, created_by=user,
+        carried_over=paid, is_opening=True, date=_date(r[11], "Shartnoma sanasi", required=False) or group.start_date, created_by=user,
         # Eski o'quvchilar allaqachon qabul qilingan: buxgalter tekshiruviga tushmaydi.
         review_status=Enrollment.Review.APPROVED, review_comment="Excel'dan yuklangan", reviewed_by=user, reviewed_at=timezone.now(),
     )
@@ -167,6 +168,7 @@ def _row_cash_balances(r, user, job):
         account = _bank_account(branch, _text(r[3]))
     else:
         account, _ = CashAccount.objects.get_or_create(branch=branch, kind=kind)
+    services.lock_account(account)
     if account.entries.exists():
         raise RowError(f"{account}: bu kassada allaqachon harakat bor, boshlang'ich qoldiq faqat bo'sh kassaga yoziladi")
     if amount:

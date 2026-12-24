@@ -257,8 +257,15 @@ def settings_home(request):
             groups.append((title, items))
     if user.can("settings"):
         groups.append(("Sinov", [("__demo__", {"title": "Test ma'lumotlari", "hint": "Sinab ko'rish uchun yuklash va keyin to'liq o'chirish"})]))
+    start = []
+    if user.can("import_data") or user.can("accounting"):
+        start = [("__old__", {"title": "Eski o'quvchilar", "hint": "Dasturgacha o'qiyotganlarni qo'lda kiritish"})]
+        if user.sees_all_branches:
+            start.append(("__opening__", {"title": "Boshlang'ich qoldiqlar", "hint": "Kassa va bankda hozir turgan pul"}))
     if user.can("import_data"):
-        groups.append(("Ma'lumot", [("__import__", {"title": "Excel'dan yuklash", "hint": "Guruhlar, o'quvchilar, qoldiqlar, qarzlar"})]))
+        start.append(("__import__", {"title": "Excel'dan yuklash", "hint": "Guruhlar, o'quvchilar, qoldiqlar, qarzlar"}))
+    if start:
+        groups.append(("Boshlang'ich ma'lumot", start))
     if not groups:
         raise PermissionDenied
     return render(request, "web/settings_home.html", {"groups": groups})

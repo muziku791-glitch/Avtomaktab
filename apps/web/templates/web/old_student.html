@@ -1,0 +1,20 @@
+{% extends "web/base.html" %}
+{% load pul %}
+{% block title %}Eski o'quvchini kiritish{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Eski o'quvchini kiritish</h1><div class="muted">Dastur ochilishidan oldin o'qiyotgan o'quvchilar uchun</div></div><a class="btn" href="{% url 'students' %}">Orqaga</a></div>
+<div class="note">Oldin to'lagan puli <b>bugungi kassaga tushmaydi</b>, faqat qarzini kamaytiradi. Bugun yangi pul bersa, uni o'quvchi sahifasida alohida to'lov qilib kiriting.{% if needs_review %} Kiritganingizni bosh buxgalter tekshiradi.{% endif %}</div>
+<form method="post" class="card">{% csrf_token %}
+  <div class="title"><h2>O'quvchi va oldingi to'lovi</h2></div>
+  <div class="body"><div class="form">{% include "web/_form.html" %}</div><br><button class="btn primary" type="submit">Saqlash va keyingisi</button></div>
+</form>
+<section class="card">
+  <div class="title"><h2>Oxirgi kiritilganlar</h2><span class="muted">jami {{ count }} ta</span></div>
+  <div class="scroll"><table>
+    <thead><tr><th>O'quvchi</th><th>Guruh</th><th>Filial</th><th class="num">Shartnoma</th><th class="num">Oldin to'lagan</th><th>Holat</th></tr></thead>
+    <tbody>{% for e in recent %}<tr><td><a href="{% url 'enrollment' e.pk %}">{{ e.student }}</a></td><td>{{ e.group.number }}</td><td>{{ e.group.branch }}</td><td class="num mono">{{ e.total_due|pul }}</td><td class="num mono">{{ e.carried_over|pul }}</td>
+      <td><span class="badge {% if e.review_status == 'approved' %}ok{% elif e.review_status == 'pending' %}wait{% else %}no{% endif %}">{{ e.get_review_status_display }}</span></td></tr>
+    {% empty %}<tr><td colspan="6" class="empty">Hali eski o'quvchi kiritilmagan.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endblock %}

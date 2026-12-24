@@ -1,0 +1,19 @@
+{% extends "web/base.html" %}
+{% load pul %}
+{% block title %}Boshlang'ich qoldiqlar{% endblock %}
+{% block content %}
+<div class="head"><h1>Boshlang'ich qoldiqlar</h1><a class="btn" href="{% url 'settings' %}">Orqaga</a></div>
+<div class="note">Dasturda ish boshlaydigan kuni kassa va bankda turgan pulni sanab yozing. Bu tushum yoki foyda bo'lib hisoblanmaydi. Kassa ishlay boshlagach, uni o'zgartirib bo'lmaydi.</div>
+<section class="card">
+  {% for r in rows %}
+  <div class="item">
+    <div class="grow"><b>{{ r.label }}</b><br><span class="muted">{{ r.account.branch }}{% if r.entered %} · boshlang'ich: <span class="mono">{{ r.amount|pul }}</span>{% endif %}</span></div>
+    {% if r.editable %}<form method="post" class="filters">{% csrf_token %}<input type="hidden" name="account" value="{{ r.account.pk }}">
+      <input name="amount" inputmode="numeric" required placeholder="Summa" aria-label="{{ r.label }}, {{ r.account.branch }}: summa" {% if r.entered %}value="{{ r.amount|floatformat:'0' }}"{% endif %} size="14">
+      <button class="btn sm {% if not r.entered %}primary{% endif %}">{% if r.entered %}Tuzatish{% else %}Saqlash{% endif %}</button></form>
+    {% else %}<span class="badge ok">Yozilgan</span>{% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% if not has_bank %}<div class="note warn">Bank hisobi hali kiritilmagan. Avval <a href="{% url 'settings-section' 'bank-hisoblari' %}">Sozlamalar → Bank hisoblari</a>da qo'shing.</div>{% endif %}
+{% endblock %}

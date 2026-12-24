@@ -93,6 +93,8 @@ class Enrollment(models.Model):
     status = models.CharField("Holat", max_length=16, choices=Status.choices, default=Status.ACTIVE)
     # Guruhga o'tkazishda eski shartnomadan ko'chirilgan summa.
     carried_over = models.DecimalField("Oldingi shartnomadan o'tgan summa", **MONEY, default=0)
+    # Dastur ishga tushishidan oldin o'qiyotgan o'quvchi: oldingi to'lovi carried_over'da, kassaga tushmaydi.
+    is_opening = models.BooleanField("Eski o'quvchi (dasturgacha)", default=False)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     contract_file = models.FileField("Shartnoma fayli", upload_to="contracts/%Y/%m/", blank=True)
 
