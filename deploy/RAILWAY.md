@@ -66,6 +66,18 @@ Shell kerak emas, hammasi saytning o'zida:
 Himoya: yuklash faqat bo'sh bazada ishlaydi, o'chirish esa faqat test ma'lumotlari yuklangan bo'lsa.
 Shuning uchun haqiqiy ma'lumot kiritilgan bazani bu tugma bilan o'chirib bo'lmaydi.
 
+## Claude ulanishi (ixtiyoriy)
+
+1. web xizmatining **Variables** bo'limiga `CLAUDE_ULANISH` = `1` qo'shing.
+2. Saytda **Sozlamalar → Claude ulanishi** dagi manzilni Claude'da maxsus connector qilib qo'shing.
+3. Ochilgan sahifada login bilan kirib, **Ruxsat berish** ni bosing.
+
+Claude o'sha loginning huquqida ishlaydi. Direktor logini tuzilma, eski o'quvchi va qoldiqlarni yozadi, lekin to'lov va
+xarajat yoza olmaydi. Hammasi ochiq bo'lishi uchun **Sozlamalar → Rollar** da «Claude» rolini (kerakli huquqlar bilan) va
+**Foydalanuvchilar** da shu rolli alohida login oching: jurnallarda ham Claude yozgani ajralib turadi.
+
+Yopish: o'zgaruvchini o'chiring. Bitta ruxsatni uzish: shu sahifadagi **Uzish**. Parol va kalitlar chatga yozilmaydi.
+
 ## Zaxira nusxa
 
 Postgres xizmatida **Backups** yoqing (Railway o'zi saqlaydi). Ilova ichidagi zaxira faqat o'z serverda

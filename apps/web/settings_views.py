@@ -266,6 +266,8 @@ def settings_home(request):
         start.append(("__import__", {"title": "Excel'dan yuklash", "hint": "Guruhlar, o'quvchilar, qoldiqlar, qarzlar"}))
     if start:
         groups.append(("Boshlang'ich ma'lumot", start))
+    if user.can("settings") or user.can("accounting"):
+        groups.append(("Ulanishlar", [("__claude__", {"title": "Claude ulanishi", "hint": "Claude dasturdan o'qiydi va yozadi: yoqish, uzish, jurnal"})]))
     if not groups:
         raise PermissionDenied
     return render(request, "web/settings_home.html", {"groups": groups})

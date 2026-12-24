@@ -23,7 +23,7 @@
     {% if can.central_cash or can.branch_cash or can.approve or can.reports or can.accounting %}<a href="{% url 'expenses' %}" class="c-exp {% if n == 'expenses' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-receipt"/></svg>Xarajatlar</a>{% endif %}
     {% if can.reports or can.accounting %}<a href="{% url 'receivables' %}" class="c-sup {% if n == 'receivables' or n == 'school-detail' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-scale"/></svg>Tashqi haq-qarz</a>{% endif %}
     {% if can.staff %}<a href="{% url 'timesheet' %}" class="c-staff {% if n == 'timesheet' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-car"/></svg>Ustozlar va tabel</a>{% endif %}
-    {% if can.settings or can.staff or can.import_data or can.accounting %}<a href="{% url 'settings' %}" class="c-set {% if n == 'settings' or n == 'imports' or n == 'demo-data' or n == 'opening-balances' or 'settings-' in n %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Sozlamalar</a>{% endif %}
+    {% if can.settings or can.staff or can.import_data or can.accounting %}<a href="{% url 'settings' %}" class="c-set {% if n == 'settings' or n == 'imports' or n == 'demo-data' or n == 'opening-balances' or n == 'claude-status' or 'settings-' in n %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Sozlamalar</a>{% endif %}
     {% endwith %}
     <div class="bottom">
       {{ user }} · {{ user.role_name }}

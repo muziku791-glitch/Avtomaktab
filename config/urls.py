@@ -15,5 +15,6 @@ urlpatterns = [
     path("api/dashboard/", finance_views.dashboard_view, name="api-dashboard"),
     path("api/group-debts/", finance_views.group_debts_view, name="group-debts"),
     path("media/<path:path>", media_file, name="media"),
+    path("", include("apps.ulanish.urls")),
     path("", include("apps.web.urls")),
 ]

@@ -1,0 +1,23 @@
+{% extends "web/base.html" %}
+{% block title %}Claude ulanishi{% endblock %}
+{% block content %}
+<div class="head"><h1>Claude ulanishi</h1><a class="btn" href="{% url 'settings' %}">Orqaga</a></div>
+{% if on %}
+<div class="note">Ulanish <b>yoqilgan</b>. Butunlay yopish uchun Railway'da web xizmatidan <b>CLAUDE_ULANISH</b> o'zgaruvchisini o'chiring.</div>
+<section class="card"><div class="title"><h2>Claude'ga qo'yiladigan manzil</h2></div>
+  <div class="body"><p class="mono" style="overflow-wrap:anywhere;user-select:all"><b>{{ url }}</b></p>
+  <p class="muted">Bu maxfiy kalit emas: manzilni bilgan odam ham login va parolsiz kira olmaydi.{% if not may %} Shu loginingiz bilan ulab bo'lmaydi: direktor yoki bosh buxgalterning haqiqiy logini kerak.{% endif %}</p></div></section>
+{% else %}
+<div class="note warn">Ulanish <b>o'chirilgan</b>. Yoqish uchun Railway'da web xizmatiga <b>CLAUDE_ULANISH</b> = <b>1</b> o'zgaruvchisini qo'shing.</div>
+{% endif %}
+<section class="card"><div class="title"><h2>Berilgan ruxsatlar</h2></div>
+  {% for c in rows %}<div class="item"><span class="grow"><b>{{ c.user }}</b><br><span class="muted">{{ c.created_at|date:"d.m.Y H:i" }} da ulangan · oxirgi marta: {{ c.last_used|date:"d.m.Y H:i"|default:"ishlatilmagan" }}</span></span>
+    <form method="post">{% csrf_token %}<input type="hidden" name="pk" value="{{ c.pk }}"><button class="btn sm danger">Uzish</button></form></div>
+  {% empty %}<div class="empty">Hali hech kim ulamagan.</div>{% endfor %}
+</section>
+<section class="card"><div class="title"><h2>Claude nima yozdi</h2><span class="muted">oxirgi 50 ta</span></div>
+  <div class="scroll"><table><thead><tr><th>Vaqt</th><th>Kim nomidan</th><th>Amal</th><th>Natija</th></tr></thead>
+  <tbody>{% for l in logs %}<tr><td>{{ l.created_at|date:"d.m.Y H:i" }}</td><td>{{ l.user }}</td><td>{{ l.tool }}{% if not l.ok %} <span class="badge no">xato</span>{% endif %}</td><td class="wrap">{{ l.summary }}</td></tr>
+  {% empty %}<tr><td colspan="4" class="empty">Hali yozuv yo'q.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endblock %}
