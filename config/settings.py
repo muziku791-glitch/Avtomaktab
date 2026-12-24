@@ -32,6 +32,7 @@ INSTALLED_APPS = [
     "apps.staff",
     "apps.imports",
     "apps.web",
+    "apps.ulanish",
 ]
 
 MIDDLEWARE = [
@@ -134,6 +135,9 @@ REST_FRAMEWORK = {
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 # Filial kassasida shuncha kundan ortiq topshirilmagan pul tursa ogohlantirish.
 UNDELIVERED_CASH_ALERT_DAYS = int(os.environ.get("UNDELIVERED_CASH_ALERT_DAYS", "7"))
+
+# Claude ulanishi: faqat "1" bo'lsa ochiq. O'zgaruvchi o'chirilsa, hamma manzillari 404 qaytaradi.
+CLAUDE_ULANISH = os.environ.get("CLAUDE_ULANISH", "") == "1"
 
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "dashboard"

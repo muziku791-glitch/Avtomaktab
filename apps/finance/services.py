@@ -231,11 +231,13 @@ def delete_old_student(*, enrollment: Enrollment, user) -> bool:
 # --- o'quvchi to'lovlari ----------------------------------------------------
 
 @transaction.atomic
-def receive_payment(*, enrollment: Enrollment, amount, method: str, user, receipt_number="", comment="") -> Payment:
+def receive_payment(*, enrollment: Enrollment, amount, method: str, user, receipt_number="", comment="", branch=None) -> Payment:
     """Kassir to'lov qabul qiladi. Naqd darhol tasdiqlanadi, qolganlari markaz tasdig'ini kutadi."""
     _require(user, "payments")
-    branch = user.branch or enrollment.group.branch
+    # branch: pul qaysi kassada olingani. Berilmasa, kassirning o'z filiali.
+    branch = branch or user.branch or enrollment.group.branch
     _require_branch(user, enrollment.group.branch)
+    _require_branch(user, branch)
     amount = _positive(amount)
     if enrollment.status != Enrollment.Status.ACTIVE:
         raise ValidationError("Shartnoma faol emas.")

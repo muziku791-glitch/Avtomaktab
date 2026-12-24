@@ -1,0 +1,18 @@
+{% extends "web/base.html" %}
+{% block title %}Claude'ga ruxsat{% endblock %}
+{% block content %}
+<div class="head"><h1>Claude'ga ruxsat berasizmi?</h1></div>
+{% if error %}<div class="note warn">{{ error }}</div>
+{% else %}
+<section class="card" style="max-width:640px">
+  <div class="title"><h2>{{ request.user }} ({{ request.user.role_name }})</h2></div>
+  <div class="body">
+    <p>Claude shu login huquqida ishlaydi. Ruxsat faqat <b>claude.ai</b> uchun beriladi.</p>
+    <p><b>Qila oladi:</b> hisobot, qoldiq, guruh va o'quvchilarni o'qish; filial, guruh, ustoz, o'quvchi, qoldiq, to'lov va xarajat yozish (rolingiz ruxsat berganini).</p>
+    <p><b>Qila olmaydi:</b> tasdiqlash, pul qaytarish, o'chirish, login va parollarni o'zgartirish. Pasport va JSHSHIR'ni o'qiy olmaydi.</p>
+    <p class="muted">Bu sahifani o'zingiz Claude'da ulanish qo'shayotib ochmagan bo'lsangiz, «Rad etish»ni bosing.</p>
+    <form method="post" class="filters">{% csrf_token %}<button class="btn primary" name="decision" value="allow">Ruxsat berish</button><button class="btn danger" name="decision" value="deny">Rad etish</button></form>
+  </div>
+</section>
+{% endif %}
+{% endblock %}
