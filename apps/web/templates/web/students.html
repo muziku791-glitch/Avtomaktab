@@ -16,15 +16,14 @@
   </form>
   <div class="scroll">
   <table>
-    <thead><tr><th>O'quvchi</th><th>Telefon</th><th>Guruh</th><th>Filial</th><th>Kat.</th><th>Holat</th><th>Hujjatlar</th>{% if show_debt %}<th class="num">Shartnoma</th><th class="num">To'langan</th><th class="num">Qarz</th>{% endif %}</tr></thead>
+    <thead><tr><th>O'quvchi</th><th>Telefon</th><th>Guruh</th><th>Filial</th><th>Holat</th>{% if show_debt %}<th class="num">Shartnoma</th><th class="num">To'langan</th><th class="num">Qarz</th>{% endif %}</tr></thead>
     <tbody>
     {% for e in rows %}
-      <tr><td><a href="{% url 'enrollment' e.pk %}">{{ e.student }}</a></td><td>{{ e.student.phone }}</td><td>{{ e.group.number }}</td><td>{{ e.group.branch }}</td><td>{{ e.group.category }}</td>
-        <td><span class="badge {% if e.status == 'active' %}ok{% endif %}">{{ e.get_status_display }}</span></td>
-        <td>{% if e.review_status == 'approved' %}<span class="badge ok">Tasdiqlangan</span>{% if e.mygov_at %} <span class="badge">MyGov</span>{% endif %}{% elif e.review_status == 'pending' %}<span class="badge wait">Tekshiruvda</span>{% else %}<span class="badge no">{{ e.get_review_status_display }}</span>{% endif %}</td>
+      <tr><td><a href="{% url 'enrollment' e.pk %}">{{ e.student }}</a></td><td>{{ e.student.phone }}</td><td>{{ e.group.number }} ({{ e.group.category }})</td><td>{{ e.group.branch }}</td>
+        <td>{% if e.status != 'active' %}<span class="badge">{{ e.get_status_display }}</span> {% endif %}{% if e.review_status == 'approved' %}<span class="badge ok">Tasdiqlangan</span>{% if e.mygov_at %} <span class="badge">MyGov</span>{% endif %}{% elif e.review_status == 'pending' %}<span class="badge wait">Tekshiruvda</span>{% else %}<span class="badge no">{{ e.get_review_status_display }}</span>{% endif %}</td>
         {% if show_debt %}<td class="num mono">{{ e.total_due|pul }}</td><td class="num mono">{{ e.paid|pul }}</td>
         <td class="num mono {% if e.debt > 0 %}danger{% endif %}">{{ e.debt|pul }}</td>{% endif %}</tr>
-    {% empty %}<tr><td colspan="10" class="empty">Hech narsa topilmadi.</td></tr>{% endfor %}
+    {% empty %}<tr><td colspan="8" class="empty">Hech narsa topilmadi.</td></tr>{% endfor %}
     </tbody>
   </table>
   </div>

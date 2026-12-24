@@ -65,6 +65,9 @@ def visible_transfers(user):
     return qs if user.sees_all_branches else qs.filter(Q(from_account__branch=user.branch) | Q(to_account__branch=user.branch))
 
 
+MONTHS = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"]
+
+
 def month_from(request):
     """?oy=2026-12 → (oyning 1-kuni, oxirgi kuni, oldingi oy, keyingi oy)."""
     today = timezone.localdate()
@@ -128,10 +131,19 @@ def dashboard(request):
     data = dashboard_data(scope)
     today = timezone.localdate()
     first, last, prev_m, next_m = month_from(request)
+    month = period_summary(first, last, scope, debts=data["group_debts"])
+    top = max([r["income"] for r in month["rows"]] + [1])
+    for r in month["rows"]:
+        r["pct"] = max(0, min(100, int(r["income"] * 100 / top)))
+    K = CashAccount.Kind
+    by_kind = lambda *kinds: [a for a in data["accounts"] if a["kind"] in kinds]  # noqa: E731
     ctx = {
         "d": data,
+        "central_money": by_kind(K.CENTRAL_CASH, K.CENTRAL_BANK),
+        "branch_money": [{"title": t, "rows": rows, "sum": sum(a["balance"] for a in rows)} for t, rows in (
+            ("Filiallar savdo kassasi", by_kind(K.BRANCH_INCOME)), ("Filiallar xarajat kassasi", by_kind(K.BRANCH_EXPENSE))) if rows],
         "today": period_summary(today, today, scope, debts=data["group_debts"])["total"], "today_date": today,
-        "month": period_summary(first, last, scope, debts=data["group_debts"]), "month_first": first,
+        "month": month, "month_first": first, "month_name": MONTHS[first.month - 1], "prev_name": MONTHS[prev_m.month - 1], "next_name": MONTHS[next_m.month - 1],
         "prev_m": prev_m, "next_m": next_m if next_m <= today else None,
         "money_total": sum(a["balance"] for a in data["accounts"]),
         "group_debts": [r for r in data["group_debts"] if r["debt"] > 0][:15],
@@ -158,7 +170,7 @@ def central_home(request):
     for t in transfers:
         t.can_receive = services.can_receive(user, t)
     return render(request, "web/central_home.html", {
-        "account": account, "free": services.available_balance(account), "sent": services.sent_total(account),
+        "today_date": today, "account": account, "free": services.available_balance(account), "sent": services.sent_total(account),
         "pending_total": services.pending_expenses_total(account),
         "today_in": sum(e.amount for e in entries if e.amount > 0), "today_out": -sum(e.amount for e in entries if e.amount < 0),
         "to_accept": [t for t in transfers if t.can_receive], "waiting": [t for t in transfers if not t.can_receive],
@@ -170,6 +182,28 @@ def central_home(request):
 
 # --- o'quvchilar --------------------------------------------------------------
 
+def search_enrollments(qs, q):
+    """Familiya va ism (istalgan tartibda), telefon, JSHSHIR yoki guruh raqami bo'yicha."""
+    for word in q.split():
+        qs = qs.filter(Q(student__last_name__icontains=word) | Q(student__first_name__icontains=word) | Q(student__middle_name__icontains=word)
+                       | Q(student__phone__icontains=word) | Q(student__pinfl__startswith=word) | Q(group__number=word))
+    return qs
+
+
+@login_required
+def pay_search(request):
+    """To'lov olish: avval o'quvchini topamiz, keyin uning sahifasida to'lov kiritiladi."""
+    user = request.user
+    _need_any(user, "payments", "reports")
+    q = request.GET.get("q", "").strip()
+    rows = []
+    if q:
+        qs = Enrollment.objects.filter(status=Enrollment.Status.ACTIVE).select_related("student", "group__branch", "group__category")
+        if not user.sees_all_branches:
+            qs = qs.filter(group__branch=user.branch)
+        rows = search_enrollments(qs, q).order_by("student__last_name", "student__first_name")[:40]
+    return render(request, "web/pay_search.html", {"q": q, "rows": rows})
+
 @login_required
 def students(request):
     user = request.user
@@ -178,9 +212,7 @@ def students(request):
     if not user.sees_all_branches:
         qs = qs.filter(group__branch=user.branch)
     q = request.GET.get("q", "").strip()
-    if q:
-        qs = qs.filter(Q(student__last_name__icontains=q) | Q(student__first_name__icontains=q)
-                       | Q(student__phone__icontains=q) | Q(group__number=q))
+    qs = search_enrollments(qs, q)
     status = request.GET.get("status", "active")
     if status:
         qs = qs.filter(status=status)

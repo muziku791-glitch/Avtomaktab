@@ -336,6 +336,32 @@ class WebFlowTests(TestCase):
         self.login(self.k1)
         self.assertRedirects(self.client.get(reverse("receipt", args=[p.pk])), reverse("enrollment", args=[e.pk]))
 
+    def test_pay_search_finds_full_name_only_in_own_branch(self):
+        self.login(self.k1)
+        self.client.post(reverse("enroll"), {"last_name": "Aliyev", "first_name": "Vali", "group": self.g101.pk, "method": "cash", "discount": "0"})
+        url = reverse("pay-search")
+        self.assertEqual(self.client.get(url).status_code, 200)
+        for q, n in (("vali aliyev", 1), ("Aliyev Vali", 1), ("101", 1), ("karim", 0)):
+            self.assertEqual(len(self.client.get(url, {"q": q}).context["rows"]), n, q)
+            self.assertEqual(len(self.client.get(reverse("students"), {"q": q}).context["rows"]), n, q)
+        self.login(self.k2)
+        self.assertEqual(len(self.client.get(url, {"q": "aliyev"}).context["rows"]), 0)
+
+    def test_notices_follow_role(self):
+        def texts(user):
+            self.login(user)
+            return {n["text"]: n["count"] for n in self.client.get(reverse("students")).context["notices"]}
+        self.assertEqual(texts(self.k1), {})
+        self.client.post(reverse("enroll"), {"last_name": "A", "first_name": "B", "group": self.g101.pk, "first_payment": "2000000",
+                                             "method": "cash", "discount": "0"})
+        self.client.post(reverse("cash"), {"action": "send", "snd-destination": "central", "snd-amount": "500000"})
+        self.assertEqual(texts(self.cc), {"Kelgan pulni qabul qilish": 1})
+        self.assertEqual(texts(self.buh), {"Yangi o'quvchilarni tekshirish": 1, "Kelgan pulni tasdiqlash": 1})
+        self.assertEqual(texts(self.director), {})
+        self.login(self.buh)
+        self.client.post(reverse("review-action", args=[Enrollment.objects.get().pk]), {"decision": "held", "comment": "Pasport yo'q"})
+        self.assertEqual(texts(self.k1), {"Buxgalter qaytargan o'quvchilar": 1})
+
 
 class SettingsTests(TestCase):
     def setUp(self):

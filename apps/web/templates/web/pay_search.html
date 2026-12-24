@@ -1,0 +1,10 @@
+{% extends "web/base.html" %}
+{% block title %}{% if can.payments %}To'lov olish{% else %}O'quvchini qidirish{% endif %}{% endblock %}
+{% block content %}
+<div class="head"><h1>{% if can.payments %}Kimdan to'lov olasiz?{% else %}O'quvchini qidirish{% endif %}</h1>{% if can.payments %}<a class="btn" href="{% url 'enroll' %}">Yangi o'quvchi</a>{% endif %}</div>
+<form method="get" class="big-search" role="search"><input type="search" name="q" value="{{ q }}" autofocus placeholder="Familiya, ism, telefon yoki guruh" aria-label="O'quvchini qidirish"><button class="btn primary">Topish</button></form>
+{% if q %}<section class="card">
+  {% for e in rows %}<a class="item link" href="{% url 'enrollment' e.pk %}#tolov"><span class="grow"><b>{{ e.student }}{% if e.student.middle_name %} {{ e.student.middle_name }}{% endif %}</b><br><span class="muted">{{ e.group.number }}-guruh, {{ e.group.branch }}{% if e.student.phone %} · {{ e.student.phone }}{% endif %}</span></span><span class="btn sm {% if can.payments %}primary{% endif %}">{% if can.payments %}To'lov{% else %}Ochish{% endif %}</span></a>
+  {% empty %}<div class="empty">«{{ q }}» bo'yicha faol o'quvchi topilmadi. Familiyaning bir qismini yozib ko'ring.</div>{% endfor %}
+</section>{% endif %}
+{% endblock %}

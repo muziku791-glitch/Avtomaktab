@@ -13,6 +13,11 @@
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') setMenu(false); });
 
+  // Qo'ng'iroqcha ro'yxati: tashqarini bosganda yopiladi.
+  document.addEventListener('click', function (e) {
+    document.querySelectorAll('details.bell[open]').forEach(function (d) { if (!d.contains(e.target)) d.open = false; });
+  });
+
   // Har bir katakka ustun sarlavhasini data-label qilib yozamiz (colspan hisobga olinadi).
   document.querySelectorAll('main table').forEach(function (table) {
     if (table.classList.contains('grid-ts') || table.classList.contains('no-stack')) return;

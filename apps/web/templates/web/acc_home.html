@@ -1,26 +1,35 @@
 {% extends "web/base.html" %}
 {% load pul %}
 {% block title %}Bosh buxgalter{% endblock %}
+{% block topline %}<span class="kicker">Bosh buxgalter</span><h1 class="place">{{ place }}</h1>{% endblock %}
 {% block content %}
-<div class="head"><h1>Bosh buxgalter</h1>
-  <div class="filters"><a class="btn" href="{% url 'mygov' %}">MyGov</a><a class="btn" href="{% url 'cashbook' %}">Kassa daftari</a><a class="btn" href="{% url 'receivables' %}">Tashqi haq-qarz</a></div></div>
-
-<div class="card kpis">
-  <a href="{% url 'review-queue' %}"><div class="k">Yangi o'quvchilar tekshiruvi</div><div class="v {% if c.students %}warn{% endif %}">{{ c.students }}</div></a>
-  <a href="{% url 'expenses' %}"><div class="k">Xarajatlar tasdig'i</div><div class="v {% if c.spends or c.requests %}warn{% endif %}">{{ c.spends|add:c.requests }}</div></a>
-  <a href="{% url 'cash' %}"><div class="k">Kelgan pulni tasdiqlash</div><div class="v {% if c.transfers or c.bank_payments %}warn{% endif %}">{{ c.transfers|add:c.bank_payments }}</div></a>
-  <a href="{% url 'mygov' %}?tab=red"><div class="k">MyGov: bizda topilmagan</div><div class="v {% if c.mygov_red %}danger{% endif %}">{{ c.mygov_red }}</div></a>
+<div class="home-top">
+<section class="hero"><div class="line"><span>Sizdan tasdiq kutmoqda</span><span class="date">{{ today_date|date:"d.m.Y" }}</span></div>
+  <div class="big">{{ waiting }} <small>ta ish</small></div>
+  <div class="road" aria-hidden="true"></div>
+  <div class="pairs"><a href="{% url 'review-queue' %}"><span>Yangi o'quvchilar</span><b>{{ c.students }}</b></a><a href="{% url 'expenses' %}"><span>Xarajatlar</span><b>{{ c.spends|add:c.requests }}</b></a><a href="{% url 'cash' %}"><span>Kelgan pul</span><b>{{ c.transfers|add:c.bank_payments }}</b></a><a href="#tasdiq"><span>Pul qaytarish</span><b>{{ c.refunds }}</b></a></div>
+</section>
+<section class="stats">
+  <a href="{% url 'receivables' %}"><span>O'quvchilar qarzi</span><b>{{ students_debt|pul }}</b></a>
+  <a href="{% url 'receivables' %}#maktablar"><span>Tashqi avtomaktablar qarzi</span><b>{{ schools_debt|pul }}</b></a>
+  <a href="{% url 'receivables' %}#xizmatchilar"><span>Bizning qarzimiz</span><b class="danger">{{ suppliers_debt|pul }}</b></a>
+  <a href="{% url 'mygov' %}?tab=red"><span>MyGov: bizda topilmagan</span><b class="{% if c.mygov_red %}danger{% endif %}">{{ c.mygov_red }}</b></a>
+</section>
 </div>
-<div class="card kpis">
-  <a href="{% url 'receivables' %}"><div class="k">O'quvchilar qarzi (haq)</div><div class="v">{{ students_debt|pul }}</div></a>
-  <a href="{% url 'receivables' %}#maktablar"><div class="k">Tashqi avtomaktablar qarzi (haq)</div><div class="v">{{ schools_debt|pul }}</div></a>
-  <a href="{% url 'receivables' %}#xizmatchilar"><div class="k">Bizning qarzimiz (tashqi)</div><div class="v danger">{{ suppliers_debt|pul }}</div></a>
-</div>
-
+<section class="quick-sec"><h2>Tezkor amallar</h2><div class="quick">
+  <a href="{% url 'review-queue' %}"><svg class="ic q-pink" aria-hidden="true"><use href="#i-shield"/></svg><span>Tekshirish</span></a>
+  <a href="{% url 'mygov' %}"><svg class="ic q-blue" aria-hidden="true"><use href="#i-file"/></svg><span>MyGov</span></a>
+  <a href="{% url 'expenses' %}"><svg class="ic q-orange" aria-hidden="true"><use href="#i-receipt"/></svg><span>Xarajatlar</span></a>
+  <a href="{% url 'cash' %}"><svg class="ic q-amber" aria-hidden="true"><use href="#i-wallet"/></svg><span>Kassalar</span></a>
+  <a href="{% url 'cashbook' %}"><svg class="ic q-brown" aria-hidden="true"><use href="#i-book"/></svg><span>Kassa daftari</span></a>
+  <a href="{% url 'receivables' %}"><svg class="ic q-purple" aria-hidden="true"><use href="#i-scale"/></svg><span>Haq-qarz</span></a>
+  <a href="{% url 'old-student' %}"><svg class="ic q-gray" aria-hidden="true"><use href="#i-history"/></svg><span>Eski o'quvchi</span></a>
+  {% if can.staff %}<a href="{% url 'timesheet' %}"><svg class="ic q-teal" aria-hidden="true"><use href="#i-car"/></svg><span>Ustozlar tabeli</span></a>{% endif %}
+</div></section>
 <div class="row">
   <section class="wide" style="display:flex;flex-direction:column;gap:18px">
-    <div class="card">
-      <div class="title"><h2>Xarajatlar: tasdiqlang</h2><a href="{% url 'expenses' %}">Hammasi</a></div>
+    <div class="card" id="tasdiq">
+      <div class="title"><h2>Tasdiqlang: xarajat va qaytarish</h2><a href="{% url 'expenses' %}">Hammasi</a></div>
       {% for x in spends %}
       <div class="item">
         <div class="grow"><b>{{ x.source_label }}</b> · {% if x.category %}{{ x.category }}, {% endif %}{{ x.comment|default:"xarajat" }}{% if x.supplier %} <span class="muted">· {{ x.supplier }}</span>{% endif %}<br>

@@ -7,10 +7,6 @@
 </head>
 <body>
 {% include "web/partials/icons.html" %}
-<header class="topbar">
-  <button class="menu-btn" type="button" aria-label="Menyuni ochish" aria-controls="side-menu" aria-expanded="false" data-menu-toggle><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-  <a class="brand" href="/">{% include "web/partials/logo.html" %}</a>
-</header>
 <div class="side-overlay" data-menu-toggle hidden></div>
 <div class="layout">
   <nav class="side" id="side-menu" aria-label="Asosiy menyu">
@@ -20,30 +16,45 @@
     {% if can.reports %}<a href="{% url 'dashboard' %}" class="c-home {% if n == 'dashboard' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Bosh sahifa</a>{% endif %}
     {% if can.central_cash %}<a href="{% url 'central-home' %}" class="c-branch {% if n == 'central-home' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-building"/></svg>Markaziy kassa</a>{% endif %}
     {% if can.branch_cash and user.branch and not user.branch.is_central %}<a href="{% url 'branch-home' %}" class="c-branch {% if n == 'branch-home' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-building"/></svg>Filial oynasi</a>{% endif %}
-    {% if can.payments or can.reports or can.accounting %}<a href="{% url 'students' %}" class="c-users {% if n == 'students' or n == 'enroll' or n == 'enrollment' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg>O'quvchilar va guruhlar</a>{% endif %}
+    {% if can.payments or can.reports or can.accounting %}<a href="{% url 'students' %}" class="c-users {% if n == 'students' or n == 'enroll' or n == 'enrollment' or n == 'old-student' or n == 'pay-search' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg>O'quvchilar va guruhlar</a>{% endif %}
     {% if can.accounting %}<a href="{% url 'mygov' %}" class="c-mygov {% if n == 'mygov' or n == 'mygov-preview' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>MyGov{% if mygov_red %}<span class="cnt red">{{ mygov_red }}</span>{% endif %}</a>{% endif %}
     {% if can.central_cash or can.branch_cash or can.reports or can.accounting %}<a href="{% url 'cash' %}" class="c-cash {% if n == 'cash' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-wallet"/></svg>Kassalar va to'lovlar</a>
     <a href="{% url 'cashbook' %}" class="c-book {% if n == 'cashbook' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-book"/></svg>Kassa daftari</a>{% endif %}
     {% if can.central_cash or can.branch_cash or can.approve or can.reports or can.accounting %}<a href="{% url 'expenses' %}" class="c-exp {% if n == 'expenses' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-receipt"/></svg>Xarajatlar</a>{% endif %}
     {% if can.reports or can.accounting %}<a href="{% url 'receivables' %}" class="c-sup {% if n == 'receivables' or n == 'school-detail' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-scale"/></svg>Tashqi haq-qarz</a>{% endif %}
     {% if can.staff %}<a href="{% url 'timesheet' %}" class="c-staff {% if n == 'timesheet' %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-car"/></svg>Ustozlar va tabel</a>{% endif %}
-    {% if can.settings or can.staff or can.import_data or can.accounting %}<a href="{% url 'settings' %}" class="c-set {% if n == 'settings' or n == 'imports' or n == 'demo-data' or 'settings-' in n %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Sozlamalar</a>{% endif %}
+    {% if can.settings or can.staff or can.import_data or can.accounting %}<a href="{% url 'settings' %}" class="c-set {% if n == 'settings' or n == 'imports' or n == 'demo-data' or n == 'opening-balances' or 'settings-' in n %}active{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Sozlamalar</a>{% endif %}
     {% endwith %}
-    {% if side_balances %}
-    <div class="label">Savdo kassalari</div>
-    {% for b in side_balances %}<div class="bal"><span>{{ b.name }}</span><span class="mono">{{ b.balance|pul }}</span></div>{% endfor %}
-    {% endif %}
     <div class="bottom">
       {{ user }} · {{ user.role_name }}
       <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Chiqish</button></form>
     </div>
   </nav>
   <main>
+    <div class="topline">
+      <a class="mini-logo" href="/" aria-label="Bosh sahifa"><img src="{% static 'web/img/logo-belgi.svg' %}" alt="" width="44" height="44"></a>
+      <div class="where">{% block topline %}<span class="kicker">Imkon avtomaktabi</span><b class="place">{{ place }}</b>{% endblock %}</div>
+      {% if can.payments or can.reports %}<form class="search" action="{% url 'students' %}" role="search"><svg class="ic" aria-hidden="true"><use href="#i-find"/></svg><input type="hidden" name="status" value=""><input type="search" name="q" placeholder="O'quvchini qidirish" aria-label="O'quvchini qidirish"></form>{% endif %}
+      {% if can.payments %}<a class="btn primary pay-btn" href="{% url 'pay-search' %}"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>To'lov olish</a>{% endif %}
+      <details class="bell">
+        <summary aria-label="Bildirishnomalar{% if notices %}: {{ notices|length }} ta{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-bell"/></svg>{% if notices %}<span class="dot"></span>{% endif %}</summary>
+        <div class="bell-box"><b>Sizdan kutilmoqda</b>{% for n in notices %}<a href="{{ n.url }}"><span>{{ n.text }}</span><span class="cnt">{{ n.count }}</span></a>{% empty %}<span class="muted">Hozircha hech narsa yo'q.</span>{% endfor %}</div>
+      </details>
+    </div>
     {% if demo_mode %}<div class="demo-banner">Test rejimi: bu sinov uchun yuklangan ma'lumotlar.{% if can.settings %} Haqiqiy ishga o'tishdan oldin <a href="{% url 'demo-data' %}">Sozlamalar → Test ma'lumotlari</a> orqali o'chiring.{% endif %}</div>{% endif %}
     {% if messages %}<div class="msgs">{% for m in messages %}<div class="msg {{ m.tags }}">{{ m }}</div>{% endfor %}</div>{% endif %}
     {% block content %}{% endblock %}
   </main>
 </div>
+{% with n=request.resolver_match.url_name %}
+<nav class="tabbar" aria-label="Pastki menyu">
+  <a href="{% url home_name %}" class="{% if n == home_name %}on{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Bosh sahifa</a>
+  {% if can.payments or can.reports %}<a href="{% url 'students' %}" class="{% if n == 'students' or n == 'enroll' or n == 'enrollment' or n == 'old-student' %}on{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg>O'quvchilar</a>
+  <a href="{% url 'pay-search' %}" class="main-act"><span class="big"><svg class="ic" aria-hidden="true"><use href="#{% if can.payments %}i-plus{% else %}i-find{% endif %}"/></svg></span>{% if can.payments %}To'lov olish{% else %}Qidirish{% endif %}</a>{% endif %}
+  {% if can.central_cash or can.branch_cash or can.reports or can.accounting %}<a href="{% url 'cash' %}" class="{% if n == 'cash' or n == 'cashbook' %}on{% endif %}"><svg class="ic" aria-hidden="true"><use href="#i-wallet"/></svg>Kassalar</a>{% endif %}
+  <button type="button" class="menu-btn" aria-controls="side-menu" aria-expanded="false" data-menu-toggle><svg class="ic" aria-hidden="true"><use href="#i-menu"/></svg>Menyu</button>
+</nav>
+{% endwith %}
 <script src="{% static 'web/app.js' %}" defer></script>
 </body>
 </html>
