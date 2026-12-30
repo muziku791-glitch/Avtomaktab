@@ -34,6 +34,9 @@ GROUP_PLAN = [
     (3, "BC", 30, "studying"),
     (4, "B", -10, "open"),
 ]
+# "Oz" variant: 2 filial, ~30 o'quvchi, 6 oyga yoyilgan (diagrammalar to'lib ko'rinishi uchun)
+SMALL_PLAN = [(1, "B", 150, "finished"), (2, "B", 75, "studying"), (3, "BC", 25, "studying")]
+SMALL_SIZE = {"finished": 6, "studying": 5}
 EXTRA_GROUPS = {0: (5, "A", 40, "studying"), 2: (5, "C", 45, "studying"), 3: (5, "D", 25, "studying")}
 
 MALE = ["Jasur", "Bekzod", "Sardor", "Otabek", "Javohir", "Shohruh", "Doniyor", "Akmal", "Sherzod", "Ulug'bek",
@@ -104,8 +107,8 @@ def can_load() -> bool:
 
 # --- yuklash ---------------------------------------------------------------------
 
-def load(seed: int = 7) -> dict:
-    """Bo'sh bazaga test ma'lumotlarini yuklaydi. Telegram xabarlari yuborilmaydi."""
+def load(seed: int = 7, small: bool = False) -> dict:
+    """Bo'sh bazaga test ma'lumotlarini yuklaydi. Telegram xabarlari yuborilmaydi. small: ozgina ma'lumot."""
     if is_loaded():
         raise DemoError("Test ma'lumotlari allaqachon yuklangan.")
     if has_business_data():
@@ -113,11 +116,12 @@ def load(seed: int = 7) -> dict:
     from apps.finance import notify
 
     with notify.muted():
-        return _Loader(seed).run()
+        return _Loader(seed, small).run()
 
 
 class _Loader:
-    def __init__(self, seed):
+    def __init__(self, seed, small=False):
+        self.small = small
         self.rnd = random.Random(seed)
         self.today = timezone.localdate()
         self.usernames = []
@@ -160,7 +164,7 @@ class _Loader:
             Role.default(code)
         self.central = Branch.objects.filter(is_central=True).first() or Branch.objects.create(
             name="Markaziy ofis", is_central=True, address="Toshkent, Mirobod tumani, Shahrisabz ko'chasi 3", phone="+998 71 200 11 00")
-        self.branches = [Branch.objects.create(name=n, address=a, phone=p) for n, a, p in BRANCHES]
+        self.branches = [Branch.objects.create(name=n, address=a, phone=p) for n, a, p in (BRANCHES[:2] if self.small else BRANCHES)]
 
         self.director = User.objects.filter(is_active=True, role__can_settings=True).first() or User.objects.filter(is_active=True, is_superuser=True).first()
         if self.director is None:
@@ -199,7 +203,7 @@ class _Loader:
         from apps.staff.models import Employee
 
         self.teachers = {b.id: [] for b in self.branches}
-        for i, name in enumerate(TEACHERS):
+        for i, name in enumerate(TEACHERS[:4] if self.small else TEACHERS):
             b = self.branches[i % len(self.branches)]
             emp = Employee.objects.create(
                 full_name=name, position="Ustoz (amaliy haydash)" if i % 3 else "Ustoz (nazariya)", branch=b,
@@ -214,7 +218,7 @@ class _Loader:
 
         self.groups = []
         for bi, b in enumerate(self.branches):
-            plan = list(GROUP_PLAN) + ([EXTRA_GROUPS[bi]] if bi in EXTRA_GROUPS else [])
+            plan = SMALL_PLAN if self.small else list(GROUP_PLAN) + ([EXTRA_GROUPS[bi]] if bi in EXTRA_GROUPS else [])
             for k, code, ago, status in plan:
                 cat = self.cats[code]
                 start = self.today - timedelta(days=ago)
@@ -235,6 +239,8 @@ class _Loader:
         n = 0
         for g in self.groups:
             size = {"finished": 12, "studying": self.rnd.randint(11, 15), "open": self.rnd.randint(6, 9)}[g.status]
+            if self.small:
+                size = SMALL_SIZE[g.status]
             for _ in range(size):
                 female = self.rnd.random() < 0.3
                 while True:
@@ -306,7 +312,7 @@ class _Loader:
             for day, amount, method in self._payment_plan(e):
                 events.setdefault(day, []).append((e, amount, method))
         start = min(events) if events else self.today
-        expense_days = {self.today - timedelta(days=d) for d in (52, 41, 33, 24, 17, 10, 6, 3, 1)}
+        expense_days = {self.today - timedelta(days=d) for d in ((140, 120, 100, 85, 70, 55, 40, 28, 17, 8, 1) if self.small else (52, 41, 33, 24, 17, 10, 6, 3, 1))}
         self.pending_bank = []
         day = start
         while day <= self.today:

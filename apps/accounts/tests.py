@@ -64,6 +64,21 @@ class DemoDataTests(TestCase):
         with self.assertRaises(demo.DemoError):
             demo.clear()  # haqiqiy bazani o'chirib bo'lmaydi
 
+    def test_small_set_fills_charts_and_clears(self):
+        from django.utils import timezone
+        from apps.accounts import demo
+        from apps.finance.reports import expense_types, monthly_flow, supplier_aging
+        from apps.students.models import Student
+        info = demo.load(small=True)
+        self.assertEqual((info["filiallar"], info["guruhlar"], info["o'quvchilar"]), (2, 6, 32))
+        today = timezone.localdate()
+        flow = monthly_flow(today)
+        self.assertGreaterEqual(sum(1 for m in flow if m["income"] > 0 and m["expense"] > 0), 4)
+        self.assertTrue(supplier_aging(today)["buckets"])
+        demo.clear()
+        self.assertFalse(demo.is_loaded() or Student.objects.exists())
+        self.assertEqual(expense_types(today.replace(day=1), today), [])
+
     def test_refuses_when_real_data_exists(self):
         from apps.accounts import demo
         from apps.accounts.models import Branch

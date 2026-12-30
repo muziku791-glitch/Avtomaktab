@@ -299,6 +299,17 @@ def save_supplier(user, a):
     return {"yangi": new, "nomi": s.name, "turi": s.get_kind_display()}
 
 
+@tool("test_malumot_yuklash", "Test ma'lumotlari", "Bo'sh dasturga ozgina test ma'lumoti yuklaydi (2 filial, 32 o'quvchi, 6 oylik pul harakati). Faqat bo'sh bazada ishlaydi. "
+      "O'chirish: Sozlamalar → Test ma'lumotlari. Foydalanuvchi so'ragandagina ishlating.", caps=("settings",), write=True)
+def load_demo(user, a):
+    from apps.accounts import demo
+    try:
+        info = demo.load(small=True)
+    except demo.DemoError as e:
+        raise ValidationError(str(e))
+    return {k: v for k, v in info.items() if k != "loginlar"}
+
+
 # --- yozish: o'quvchi va pul ----------------------------------------------------
 
 PERSON = {"familiya": S, "ism": S, "otasi": S, "telefon": S, "jshshir": d(S, "14 raqam"), "pasport": S, "tugilgan": d(S, "YYYY-MM-DD"),
