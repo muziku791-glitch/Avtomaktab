@@ -15,12 +15,12 @@ from django.views.decorators.http import require_POST
 
 from apps.finance import cashbook, services
 from apps.finance.models import CashAccount, CashTransfer, Expense, ExpenseRequest, Payment, Refund, Supplier, SupplierBill
-from apps.finance.reports import group_debts
+from apps.finance.reports import expense_types, group_debts, monthly_flow, supplier_aging
 from apps.students import mygov
 from apps.students.models import Enrollment, ExternalSchool, ExternalStudent, MyGovRecord, MyGovUpload
 
 from .forms import CashbookFilter, ExternalStudentForm, MyGovUploadForm, SchoolPaymentForm, SupplierBillForm
-from .views import _back, _need_any, _run, visible_accounts
+from .views import MONTHS, _back, _need_any, _run, visible_accounts
 
 
 def _accounting(user):
@@ -43,31 +43,102 @@ def accounting_counts():
 
 # --- bosh buxgalter ----------------------------------------------------------
 
+SHOWN_TASKS = 5
+
+
+def _bars(rows):
+    """Diagramma uchun ulush: eng kattasi 100%. Manfiy yoki nol qiymatda ustun chizilmaydi."""
+    top = max([r["sum"] for r in rows] + [0])
+    for r in rows:
+        r["pct"] = max(1, int(r["sum"] * 100 / top)) if r["sum"] > 0 else 0
+    return rows
+
+
+def _short(value):
+    """Ustun tepasidagi yozuv: mln so'mda."""
+    mln = Decimal(value) / 1_000_000
+    return f"{mln:.0f}" if abs(mln) >= 10 or mln == 0 else f"{mln:.1f}".replace(".", ",")
+
+
+def _tasks(user):
+    """Buxgalterdan javob kutayotgan hamma ish bitta ro'yxatda: eng ko'p kutayotgani birinchi."""
+    approver, out = user.can("approve"), []
+
+    def add(obj, when, icon, color, title, note, amount, url, **extra):
+        out.append({"obj": obj, "date": timezone.localtime(when).date() if hasattr(when, "hour") else when, "icon": icon, "color": color,
+                    "title": title, "note": note, "amount": amount, "url": url, "yes": "approve", "yes_label": "Tasdiqlash", "can": approver, **extra})
+
+    for x in Expense.objects.filter(status=Expense.Status.PENDING).select_related(
+            "account__branch", "for_branch", "category", "supplier", "created_by").order_by("date", "id")[:50]:
+        what = ", ".join(str(v) for v in (x.category, x.comment, x.supplier) if v) or "xarajat"
+        add(x, x.date, "receipt", "q-orange", f"{x.source_label}: {what}", f"Xarajat · {x.created_by}", x.amount,
+            reverse("spend-action", args=[x.pk]), receipt=x.receipt)
+    for r in ExpenseRequest.objects.filter(status=ExpenseRequest.Status.PENDING).select_related("branch", "requested_by").order_by("id")[:50]:
+        add(r, r.requested_at, "receipt", "q-orange", f"{r.branch}: {r.purpose}", f"Filialning pul so'rovi · {r.requested_by}", r.amount,
+            reverse("expense-action", args=[r.pk]))
+    for r in Refund.objects.filter(status=Refund.Status.PENDING).select_related("enrollment__student", "enrollment__group").order_by("id")[:50]:
+        add(r, r.created_at, "scale", "q-purple", f"{r.enrollment.student}, {r.enrollment.group.number}-guruh", f"Pul qaytarish · {r.reason}",
+            r.requested_amount, reverse("refund-action", args=[r.pk]))
+    for p in Payment.objects.filter(status=Payment.Status.PENDING).select_related("enrollment__student", "enrollment__group", "branch").order_by("id")[:50]:
+        add(p, p.created_at, "wallet", "q-amber", f"{p.enrollment.student}, {p.enrollment.group.number}-guruh",
+            f"{p.get_method_display()}: bankda tekshiring", p.amount, reverse("payment-action", args=[p.pk]), yes="confirm", can=True)
+    waiting = []
+    for t in CashTransfer.objects.filter(status=CashTransfer.Status.IN_TRANSIT).select_related(
+            "from_account__branch", "to_account__branch", "sent_by").order_by("id"):
+        if services.can_receive(user, t):
+            add(t, t.sent_at, "wallet", "q-amber", f"{t.from_label} → {t.to_label}", f"Kelgan pul · {t.sent_by}", t.amount,
+                reverse("transfer-action", args=[t.pk]), yes="accept", yes_label="Bankka tushdi" if t.to_bank else "Qabul qilindi", can=True)
+        else:
+            waiting.append(t)
+    for e in Enrollment.objects.filter(review_status=Enrollment.Review.PENDING).select_related("student", "group__branch").order_by("date", "id")[:50]:
+        add(e, e.date, "users", "q-green", f"{e.student}, {e.group.number}-guruh",
+            "Yangi o'quvchi · " + ("hujjatlari to'liq" if e.checks_ok else "hujjatida kamchilik bor"), None, reverse("review-queue"), review=True)
+    out.sort(key=lambda r: r["date"])
+    return out, waiting
+
+
 @login_required
 def accounting_home(request):
     user = request.user
     _accounting(user)
-    counts = accounting_counts()
-    transfers = list(CashTransfer.objects.filter(status=CashTransfer.Status.IN_TRANSIT).select_related(
-        "from_account__branch", "to_account__branch", "sent_by"))
-    for t in transfers:
-        t.can_receive = services.can_receive(user, t)
-    debts = group_debts()
-    ctx = {
-        "c": counts, "today_date": timezone.localdate(),
-        "waiting": sum(v for k, v in counts.items() if k != "mygov_red"),
-        "spends": Expense.objects.filter(status=Expense.Status.PENDING).select_related("account__branch", "for_branch", "category", "supplier", "created_by")[:20],
-        "requests": ExpenseRequest.objects.filter(status=ExpenseRequest.Status.PENDING).select_related("branch", "category")[:20],
-        "refunds": Refund.objects.filter(status=Refund.Status.PENDING).select_related("enrollment__student", "enrollment__group")[:20],
-        "transfers": transfers,
-        "new_students": Enrollment.objects.filter(review_status=Enrollment.Review.PENDING).select_related(
-            "student", "group__branch")[:8],
+    counts, today = accounting_counts(), timezone.localdate()
+    tasks, waiting = _tasks(user)
+    debts, aging = group_debts(), supplier_aging(today)
+
+    flow = monthly_flow(today)
+    top = max([max(m["income"], m["expense"]) for m in flow] + [0])
+    for m in flow:
+        m["name"] = MONTHS[m["first"].month - 1].capitalize()
+        m["short"] = m["name"] if len(m["name"]) < 5 else m["name"][:3]
+        for k in ("income", "expense"):
+            m[k + "_h"] = max(2, int(m[k] * 100 / top)) if m[k] > 0 else 0
+            m[k + "_s"] = _short(m[k])
+
+    K, accounts = CashAccount.Kind, list(CashAccount.objects.select_related("branch").order_by("id"))
+    money = [{"name": (a.name or a.bank_name or "Bank hisobi") if a.kind == K.CENTRAL_BANK else "Markaziy kassa", "sum": a.balance} for a in accounts if a.kind in (K.CENTRAL_CASH, K.CENTRAL_BANK)]
+    for kind, name in ((K.BRANCH_INCOME, "Filiallar savdo kassasi"), (K.BRANCH_EXPENSE, "Filiallar xarajat kassasi")):
+        rows = [a.balance for a in accounts if a.kind == kind]
+        if rows:
+            money.append({"name": name, "sum": sum(rows, Decimal(0))})
+    money.sort(key=lambda r: -r["sum"])
+
+    by_branch = {}
+    for r in debts:
+        row = by_branch.setdefault(r["branch_id"], {"name": r["branch"], "pk": r["branch_id"], "sum": Decimal(0)})
+        row["sum"] += r["debt"]
+    types = expense_types(today.replace(day=1), today)
+    return render(request, "web/acc_home.html", {
+        "c": counts, "today_date": today, "waiting": sum(v for k, v in counts.items() if k != "mygov_red"),
+        "tasks": tasks[:SHOWN_TASKS], "more_tasks": tasks[SHOWN_TASKS:], "others_wait": waiting,
+        "flow": flow, "flow_any": top > 0, "month_name": MONTHS[today.month - 1],
+        "money": _bars(money), "money_total": sum((r["sum"] for r in money), Decimal(0)),
+        "types": _bars(types), "types_total": sum((r["sum"] for r in types), Decimal(0)),
+        "branch_debts": _bars(sorted((r for r in by_branch.values() if r["sum"] > 0), key=lambda r: -r["sum"])),
+        "aging": aging,
         "students_debt": sum((r["debt"] for r in debts), Decimal(0)),
         "schools_debt": sum((x.debt for x in ExternalSchool.objects.all()), Decimal(0)),
-        "suppliers_debt": sum((x.debt for x in Supplier.objects.all()), Decimal(0)),
-        "is_approver": user.can("approve"),
-    }
-    return render(request, "web/acc_home.html", ctx)
+        "suppliers_debt": sum((b["sum"] for b in aging["buckets"]), Decimal(0)) - aging["advance"],
+    })
 
 
 @login_required

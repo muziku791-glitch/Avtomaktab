@@ -1,0 +1,2 @@
+{% load pul %}
+<div class="hbars {{ tone }}">{% for r in rows %}<div class="hbar" title="{{ r.name }}: {{ r.sum|pul }} so'm"><div class="line"><span>{{ r.name }}</span><b class="mono {% if r.sum < 0 %}danger{% endif %}">{{ r.sum|pul }}</b></div>{% if r.pct %}<i style="width:{{ r.pct }}%"></i>{% endif %}</div>{% empty %}<div class="muted">{{ none }}</div>{% endfor %}</div>

@@ -1,0 +1,10 @@
+{% load pul %}
+<div class="item task"><svg class="ic {{ x.color }}" aria-hidden="true"><use href="#i-{{ x.icon }}"/></svg>
+  <div class="grow"><b>{{ x.title }}</b><br><span class="muted">{{ x.note }}, {{ x.date|date:"d.m.Y" }}</span>{% if x.receipt %} · <a href="{{ x.receipt.url }}">chek</a>{% endif %}{% if x.yes == "confirm" %}{% for a in x.obj.attachments.all %} · <a href="{{ a.file.url }}">chek</a>{% endfor %}{% endif %}</div>
+  {% if x.amount is not None %}<b class="mono sum">{{ x.amount|pul }}</b>{% endif %}
+  {% if x.review %}<a class="btn sm primary" href="{{ x.url }}">Tekshirish</a>
+  {% elif x.can %}<form method="post" action="{{ x.url }}" class="acts">{% csrf_token %}<input type="hidden" name="next" value="{% url 'accounting' %}">
+    {% if x.yes == "accept" %}<input name="received_amount" inputmode="numeric" placeholder="Sanalgan" size="8" aria-label="Haqiqatda kelgan summa, farq bo'lsa" title="Kelgan summa farq qilsa, shu yerga yozing">{% endif %}
+    <button class="btn sm primary" name="action" value="{{ x.yes }}">{{ x.yes_label }}</button><button class="btn sm danger" name="action" value="reject">Rad</button></form>
+  {% else %}<span class="badge wait">Tasdiq kutilmoqda</span>{% endif %}
+</div>
