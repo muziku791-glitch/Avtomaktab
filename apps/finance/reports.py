@@ -75,6 +75,57 @@ def period_summary(date_from, date_to, branch=None, debts=None):
     return {"rows": rows, "total": total}
 
 
+def monthly_flow(today, months=6):
+    """Oxirgi oylar tushumi va xarajati (joriy oy bilan): rahbar panelidagi hisob bilan bir xil."""
+    first, out = today.replace(day=1), []
+    for _ in range(months):
+        last = (first + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+        total = period_summary(first, last, debts=[])["total"]
+        out.insert(0, {"first": first, "income": total["income"], "expense": total["expense"]})
+        first = (first - timedelta(days=1)).replace(day=1)
+    return out
+
+
+def expense_types(date_from, date_to, top=5):
+    """Davrda kassadan yechilgan xarajatlar turlari bo'yicha, kattasidan kichigiga. Ortiqchasi "Boshqalar"ga yig'iladi."""
+    ids = LedgerEntry.objects.filter(doc_type=Expense._meta.model_name, created_at__date__gte=date_from,
+                                     created_at__date__lte=date_to).values("doc_id")
+    rows = [{"name": n or "Turi yozilmagan", "sum": s} for n, s in
+            Expense.objects.filter(pk__in=ids).order_by().values_list("category__name").annotate(s=Sum("amount"))]
+    rows.sort(key=lambda r: -r["sum"])
+    if len(rows) > top:
+        rows = rows[:top - 1] + [{"name": "Boshqalar", "sum": sum(r["sum"] for r in rows[top - 1:])}]
+    return rows
+
+
+def supplier_aging(today):
+    """Xizmatchilarga qarzimiz to'lash muddati bo'yicha.
+
+    To'langan pul har bir xizmatchining muddati eng yaqin hisob-fakturasidan boshlab yopiladi, qolgani guruhlarga bo'linadi.
+    advance: hisob-fakturadan ortiq to'langan pul. Guruhlar yig'indisi − advance = jami qarz.
+    """
+    buckets = {k: {"key": k, "name": n, "sum": Decimal(0), "count": 0} for k, n in (
+        ("late", "Muddati o'tgan"), ("week", "7 kun ichida"), ("later", "Keyinroq"), ("none", "Muddati yozilmagan"))}
+    bills, advance = [], Decimal(0)
+    for s in Supplier.objects.prefetch_related("bills"):
+        paid = s.expenses.filter(status=Expense.Status.APPROVED).aggregate(s=Sum("amount"))["s"] or Decimal(0)
+        for b in sorted(s.bills.all(), key=lambda b: (b.due_date is None, b.due_date or b.date, b.pk)):
+            covered = min(paid, b.amount)
+            paid -= covered
+            left = b.amount - covered
+            if left <= 0:
+                continue
+            days = (b.due_date - today).days if b.due_date else None
+            key = "none" if days is None else "late" if days < 0 else "week" if days <= 7 else "later"
+            buckets[key]["sum"] += left
+            buckets[key]["count"] += 1
+            if days is not None:
+                bills.append({"name": s.name, "due": b.due_date, "late_days": -days if days < 0 else 0, "sum": left})
+        advance += paid
+    bills.sort(key=lambda b: b["due"])
+    return {"buckets": [b for b in buckets.values() if b["count"]], "next": bills[:5], "advance": advance}
+
+
 def dashboard(branch=None):
     accounts = CashAccount.objects.select_related("branch").order_by("-branch__is_central", "branch__name", "-kind", "id")
     if branch:

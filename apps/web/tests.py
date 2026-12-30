@@ -442,3 +442,97 @@ class FirstRunTests(TestCase):
         self.client.logout()
         self.assertEqual(self.client.get(reverse("first-run")).status_code, 302)
         self.assertEqual(self.client.get(reverse("login")).status_code, 200)
+
+
+class AccountantHomeTests(TestCase):
+    """Bosh buxgalter bosh sahifasi: diagrammalar va bitta tasdiqlash ro'yxati."""
+
+    login = WebFlowTests.login
+
+    def setUp(self):
+        WebFlowTests.setUp(self)
+        from apps.finance.services import _post
+        self.cash = get_account(self.central, CashAccount.Kind.CENTRAL_CASH)
+        self.fund = lambda n: _post(self.cash, Decimal(n), self.g101, self.buh)
+
+    def page(self):
+        self.login(self.buh)
+        r = self.client.get(reverse("accounting"))
+        self.assertEqual(r.status_code, 200)
+        return r
+
+    def test_empty_database(self):
+        r = self.page()
+        self.assertContains(r, "Hali pul harakati yo'q")
+        self.assertContains(r, "tasdiq kutayotgan ish yo'q")
+
+    def test_supplier_aging_uses_oldest_bill_first(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.finance.models import Expense, Supplier, SupplierBill
+        from apps.finance.reports import supplier_aging
+        today = timezone.localdate()
+        s, over = Supplier.objects.create(name="Elektr"), Supplier.objects.create(name="Internet")
+        for amount, due in ((100, -3), (200, 7), (300, 8), (50, None)):
+            SupplierBill.objects.create(supplier=s, amount=amount, date=today, due_date=None if due is None else today + timedelta(days=due))
+        SupplierBill.objects.create(supplier=over, amount=10, date=today)
+        for sup, amount in ((s, 130), (over, 25)):
+            Expense.objects.create(account=self.cash, supplier=sup, amount=amount, date=today, created_by=self.buh, status="approved")
+        a = supplier_aging(today)
+        self.assertEqual({b["key"]: (b["sum"], b["count"]) for b in a["buckets"]}, {"week": (170, 1), "later": (300, 1), "none": (50, 1)})
+        self.assertEqual(a["advance"], 15)
+        self.assertEqual(sum(b["sum"] for b in a["buckets"]) - a["advance"], s.debt + over.debt)
+        self.assertEqual(self.page().context["suppliers_debt"], s.debt + over.debt)
+
+    def test_charts_match_director_numbers(self):
+        from django.utils import timezone
+        from apps.finance.models import Expense, ExpenseCategory
+        from apps.finance.reports import period_summary
+        from apps.finance.services import decide_spend, receive_payment, record_expense
+        from apps.students.models import Student
+        self.fund(5_000_000)
+        today = timezone.localdate()
+        for i in range(7):
+            x = record_expense(account=self.cash, amount=Decimal(100_000 * (i + 1)), user=self.cc, date=today,
+                               category=ExpenseCategory.objects.create(name=f"Tur {i}"), comment="x")
+            if i:
+                decide_spend(expense=x, user=self.buh, approve=True)
+        e = Enrollment.objects.create(student=Student.objects.create(last_name="A", first_name="B"), group=self.g101, price=4_000_000, date=today, created_by=self.k1)
+        receive_payment(enrollment=e, amount=1_500_000, method="cash", user=self.k1)
+        c = self.page().context
+        total = period_summary(today.replace(day=1), today)["total"]
+        self.assertEqual((c["flow"][-1]["income"], c["flow"][-1]["expense"]), (total["income"], total["expense"]))
+        self.assertEqual((total["income"], total["expense"]), (1_500_000, 2_700_000))
+        self.assertEqual((c["types_total"], len(c["types"]), c["types"][-1]["name"]), (2_700_000, 5, "Boshqalar"))
+        self.assertEqual(c["money_total"], sum(a.balance for a in CashAccount.objects.all()))
+        self.assertEqual(c["students_debt"], sum(r["sum"] for r in c["branch_debts"]))
+        self.assertEqual(Expense.objects.filter(status="pending").count(), 1)
+
+    def test_every_waiting_task_is_listed_and_works(self):
+        from apps.finance.models import Expense, Payment
+        from apps.finance.services import receive_payment, record_expense, request_expense, request_refund, send_deposit, send_to_central
+        from apps.students.models import Student
+        CashAccount.objects.create(branch=self.central, kind=CashAccount.Kind.CENTRAL_BANK, name="Asosiy")
+        self.fund(5_000_000)
+        e = Enrollment.objects.create(student=Student.objects.create(last_name="Aliyev", first_name="Vali"), group=self.g101, price=4_000_000,
+                                      date=date(2026, 12, 1), created_by=self.k1)
+        receive_payment(enrollment=e, amount=1_000_000, method="cash", user=self.k1)
+        card = receive_payment(enrollment=e, amount=700_000, method="card", user=self.k1)
+        request_refund(enrollment=e, amount=100_000, reason="ketdi", user=self.k1)
+        t = send_to_central(branch=self.b1, amount=600_000, user=self.k1)
+        request_expense(branch=self.b1, amount=50_000, purpose="Qog'oz", user=self.k1)
+        x = record_expense(account=self.cash, amount=Decimal(90_000), user=self.cc, date=date(2026, 12, 2), comment="Yoqilg'i")
+        send_deposit(branch=self.b2, amount=40_000, user=self.cc)
+        r = self.page()
+        c = r.context
+        self.assertEqual((c["waiting"], len(c["tasks"]) + len(c["more_tasks"])), (6, 6))
+        self.assertEqual(c["tasks"][0]["obj"], e)
+        self.assertContains(r, "Filial qabul qilishi kerak")
+        self.assertContains(r, "Yana 1 ta ishni")
+        for task in c["tasks"] + c["more_tasks"]:
+            if not task.get("review"):
+                self.assertRedirects(self.client.post(task["url"], {"action": task["yes"], "next": reverse("accounting")}), reverse("accounting"))
+        for obj, status in ((card, Payment.Status.CONFIRMED), (x, Expense.Status.APPROVED), (t, CashTransfer.Status.ACCEPTED)):
+            obj.refresh_from_db()
+            self.assertEqual(obj.status, status)
+        self.assertEqual(self.page().context["waiting"], 1)

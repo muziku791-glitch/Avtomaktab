@@ -509,7 +509,7 @@ def payment_action(request, pk):
     approve = request.POST.get("action") == "confirm"
     _run(request, services.confirm_bank_payment, "To'lov tasdiqlandi." if approve else "To'lov rad etildi.",
          payment=p, user=request.user, approve=approve, comment=request.POST.get("comment", ""))
-    return redirect("cash")
+    return _back(request, "cash")
 
 
 # --- xarajatlar ---------------------------------------------------------------
