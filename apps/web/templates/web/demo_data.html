@@ -20,12 +20,14 @@
       <button class="btn danger" type="submit">Test ma'lumotlarini o'chirish</button>
     </form>
   {% elif can_load %}
-    <p>Baza bo'sh. Tizimni sinab ko'rish uchun namunaviy ma'lumotlarni yuklash mumkin: 4 filial, 12 ustoz, ~19 guruh (101 B, 102 B, 103 BC ...),
+    <p>Baza bo'sh. Tizimni sinab ko'rish uchun namunaviy ma'lumotlarni yuklash mumkin.</p>
+    <p><b>Ozgina:</b> 2 filial, 6 guruh, 32 o'quvchi, 6 oylik to'lov va xarajatlar.</p>
+    <p><b>Ko'p:</b> 4 filial, 12 ustoz, ~19 guruh (101 B, 102 B, 103 BC ...),
       ~220 o'quvchi qisman to'lovlar va qarzlar bilan, oxirgi 3 oylik kassa harakatlari, markazga topshirishlar (ba'zilari yo'lda),
       xarajat so'rovlari (tasdiq kutayotgan, tasdiqlangan, rad etilgan), xizmatchilarga qarzlar, tabel va maosh.</p>
     <p class="muted">Keyin shu sahifadan bitta tugma bilan hammasini o'chirib, haqiqiy ma'lumotlarni kiritasiz.</p>
-    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="load">
-      <button class="btn primary" type="submit">Test ma'lumotlarini yuklash</button>
+    <form method="post">{% csrf_token %}
+      <button class="btn primary" name="action" value="load_small">Ozgina yuklash</button> <button class="btn" name="action" value="load">Ko'p yuklash</button>
     </form>
   {% else %}
     <p>Bazada haqiqiy ish ma'lumotlari bor, shuning uchun test ma'lumotlarini yuklab ham, o'chirib ham bo'lmaydi.</p>

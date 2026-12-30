@@ -237,6 +237,11 @@ class ConnectorTests(TestCase):
         self.assertEqual(get_account(self.central, CashAccount.Kind.CENTRAL_CASH).balance, 500_000)
         self.assertTrue(self.call(t, "xarajat_yozish", **args)[1])
 
+    def test_demo_only_into_empty_database(self):
+        t = self.connect(self.boss)["access_token"]
+        self.assertTrue(self.call(t, "test_malumot_yuklash")[1])
+        self.assertFalse(DemoDataset.objects.exists())
+
     def test_bad_arguments_write_nothing(self):
         t = self.connect(self.boss)["access_token"]
         for name, args in [

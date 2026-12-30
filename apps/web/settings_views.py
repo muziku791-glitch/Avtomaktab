@@ -381,8 +381,8 @@ def demo_data(request):
     if request.method == "POST":
         action = request.POST.get("action")
         try:
-            if action == "load":
-                info = demo.load()
+            if action in ("load", "load_small"):
+                info = demo.load(small=action == "load_small")
                 messages.success(request, "Test ma'lumotlari yuklandi: " + ", ".join(f"{k}: {v}" for k, v in info.items() if k != "loginlar") + ".")
             elif action == "clear":
                 if request.POST.get("confirm", "").strip().upper() != CLEAR_WORD:
